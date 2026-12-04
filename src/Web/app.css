@@ -30,7 +30,7 @@ p { margin: .55rem 0 0; color: var(--muted); }
 label { display: block; font-size: .9rem; }
 form label { margin-bottom: .35rem; }
 
-input, button {
+input, button, select {
   min-height: 2.65rem;
   border: 1px solid var(--border);
   border-radius: .55rem;
@@ -40,7 +40,7 @@ input, button {
 }
 
 input { width: 100%; padding: .45rem .7rem; }
-button { padding: .45rem .85rem; cursor: pointer; }
+button, select { padding: .45rem .85rem; cursor: pointer; }
 button:disabled { opacity: .55; cursor: default; }
 button:not(:disabled):hover { border-color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

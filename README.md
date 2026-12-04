@@ -5,7 +5,7 @@ Start a watch session with a movie, episode, or video from your library. The hos
 ## Installation
 
 1. Download the ZIP for your Jellyfin server version, **12.4.0** or **10.11.11**. [Latest Watch Party release](https://github.com/DimitriTimoz/jellyfin-watch-party/releases/latest)
-2. Extract `Jellyfin.Plugin.WatchParty.dll` and `meta.json` into `plugins/WatchParty_1.0.2.0/` in your Jellyfin data directory. With the official Docker image, this path is usually `/config/plugins/WatchParty_1.0.2.0/` inside the container.
+2. Extract `Jellyfin.Plugin.WatchParty.dll` and `meta.json` into `plugins/WatchParty_1.0.3.0/` in your Jellyfin data directory. With the official Docker image, this path is usually `/config/plugins/WatchParty_1.0.3.0/` inside the container.
 3. Restart Jellyfin. **Watch Party** appears in your installed plugins.
 4. Open `https://your-server/WatchParty/` in a browser. If Jellyfin uses a base path, include it, as in `https://your-server/jellyfin/WatchParty/`.
 

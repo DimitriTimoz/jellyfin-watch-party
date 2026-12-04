@@ -21,7 +21,7 @@ function newDeviceId() {
 }
 
 function authHeader(token = session?.token) {
-  const fields = `Client="Watch Party", Device="Web", DeviceId="${deviceId}", Version="1.0.2"`;
+  const fields = `Client="Watch Party", Device="Web", DeviceId="${deviceId}", Version="1.0.3"`;
   return "MediaBrowser " + fields + (token ? `, Token="${token}"` : "");
 }
 
@@ -263,11 +263,15 @@ function openRoom(state, start) {
   get("invite-url").value = updateLink(state.Code);
   get("copy-status").textContent = "";
   get("enable-video").hidden = true;
+  get("subtitles").hidden = true;
+  get("subtitles").innerHTML = "";
   notice();
   view("room");
 
   const currentPlayer = new PartyPlayer(video, api, base, authHeader(), session, () => {
     if (player === currentPlayer) notice("Could not play this video. Check the video format and your Jellyfin transcoding permissions.");
+  }, subtitles => {
+    if (player === currentPlayer) populateSubtitles(subtitles);
   });
   player = currentPlayer;
   applyRoomState(room, state, start);
@@ -307,6 +311,40 @@ async function poll(room) {
       renderPlayback();
     }
   }
+}
+
+function applySubtitleSelection(selectedIndex) {
+  const tracks = video.textTracks;
+  for (let i = 0; i < tracks.length; i += 1) {
+    tracks[i].mode = String(i) === selectedIndex ? "showing" : "disabled";
+  }
+}
+
+function populateSubtitles(subtitles) {
+  const select = get("subtitles");
+  select.innerHTML = "";
+  if (!subtitles.length) {
+    select.hidden = true;
+    return;
+  }
+
+  const offOption = document.createElement("option");
+  offOption.value = "-1";
+  offOption.textContent = "Subtitles: Off";
+  select.append(offOption);
+
+  let defaultIndex = "-1";
+  subtitles.forEach((sub, index) => {
+    const option = document.createElement("option");
+    option.value = String(index);
+    option.textContent = sub.label;
+    select.append(option);
+    if (sub.isDefault && defaultIndex === "-1") defaultIndex = String(index);
+  });
+
+  select.value = defaultIndex;
+  select.hidden = false;
+  applySubtitleSelection(defaultIndex);
 }
 
 function roomError(error) {
@@ -376,6 +414,9 @@ get("seek").addEventListener("change", event => {
   void command("seek", Number(event.target.value));
 });
 get("enable-video").addEventListener("click", () => { void player?.activate(); });
+get("subtitles").addEventListener("change", event => {
+  applySubtitleSelection(event.target.value);
+});
 get("mute").addEventListener("click", () => {
   video.muted = !video.muted;
   get("mute").textContent = video.muted ? "Unmute" : "Mute";

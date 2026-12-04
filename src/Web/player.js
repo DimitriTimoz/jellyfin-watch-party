@@ -10,13 +10,14 @@ export function formatTime(seconds) {
 }
 
 export class PartyPlayer {
-  constructor(video, api, base, authorization, session, onError) {
+  constructor(video, api, base, authorization, session, onError, onSubtitles) {
     this.video = video;
     this.api = api;
     this.base = base;
     this.authorization = authorization;
     this.session = session;
     this.onError = onError;
+    this.onSubtitles = onSubtitles;
     this.needsGesture = false;
     this.failed = false;
     this.disposed = false;
@@ -65,7 +66,8 @@ export class PartyPlayer {
               { Condition: "LessThanEqual", Property: "VideoBitDepth", Value: "8" },
               { Condition: "LessThanEqual", Property: "VideoLevel", Value: "41" }
             ]
-          }]
+          }],
+          SubtitleProfiles: [{ Format: "vtt", Method: "External" }]
         }
       }
     });
@@ -73,6 +75,8 @@ export class PartyPlayer {
 
     const source = playback.MediaSources?.find(media => media.SupportsDirectPlay || media.TranscodingUrl);
     if (!source) throw new Error("Missing compatible media source");
+
+    this.loadSubtitles(itemId, source);
     if (source.SupportsDirectPlay) {
       const url = new URL(`Videos/${itemId}/stream.mp4`, this.base);
       url.search = new URLSearchParams({ Static: true, MediaSourceId: source.Id, api_key: this.session.token });
@@ -141,10 +145,41 @@ export class PartyPlayer {
     }
   }
 
+  loadSubtitles(itemId, source) {
+    for (const old of this.video.querySelectorAll("track")) old.remove();
+
+    const subtitles = (source.MediaStreams || [])
+      .filter(stream => stream.Type === "Subtitle" && stream.IsTextSubtitleStream !== false)
+      .map(stream => {
+        const rawUrl = stream.DeliveryUrl
+          ? stream.DeliveryUrl.replace(/^\//, "")
+          : `Videos/${itemId}/${source.Id}/Subtitles/${stream.Index}/0/Stream.vtt`;
+        const subUrl = new URL(rawUrl, this.base);
+        if (subUrl.origin !== this.base.origin || !subUrl.pathname.startsWith(this.base.pathname)) {
+          return null;
+        }
+        if (!subUrl.searchParams.has("api_key")) {
+          subUrl.searchParams.set("api_key", this.session.token);
+        }
+        const label = stream.DisplayTitle || stream.Title || stream.Language || `Subtitle ${stream.Index}`;
+        const track = document.createElement("track");
+        track.kind = "subtitles";
+        track.label = label;
+        if (stream.Language) track.srclang = stream.Language;
+        track.src = subUrl.href;
+        this.video.append(track);
+        return { label, isDefault: !!stream.IsDefault };
+      })
+      .filter(Boolean);
+
+    this.onSubtitles?.(subtitles);
+  }
+
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
     this.video.removeEventListener("error", this.handleError);
+    for (const old of this.video.querySelectorAll("track")) old.remove();
     this.hls?.destroy();
     this.video.pause();
     this.video.removeAttribute("src");
