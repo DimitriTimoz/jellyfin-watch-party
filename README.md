@@ -5,15 +5,25 @@ Start a watch session with a movie, episode, or video from your library. The hos
 ## Installation
 
 1. Download the ZIP for your Jellyfin server version, **12.4.0** or **10.11.11**. [Latest Watch Party release](https://github.com/DimitriTimoz/jellyfin-watch-party/releases/latest)
-2. Extract `Jellyfin.Plugin.WatchParty.dll` and `meta.json` into `plugins/WatchParty_1.0.1.0/` in your Jellyfin data directory. With the official Docker image, this path is usually `/config/plugins/WatchParty_1.0.1.0/` inside the container.
+2. Extract `Jellyfin.Plugin.WatchParty.dll` and `meta.json` into `plugins/WatchParty_1.0.2.0/` in your Jellyfin data directory. With the official Docker image, this path is usually `/config/plugins/WatchParty_1.0.2.0/` inside the container.
 3. Restart Jellyfin. **Watch Party** appears in your installed plugins.
 4. Open `https://your-server/WatchParty/` in a browser. If Jellyfin uses a base path, include it, as in `https://your-server/jellyfin/WatchParty/`.
 
-## Invite friends
+## Usage
 
-Sign in, choose a video, and copy the invitation link. Open Watch Party using the server address your guests can reach so the copied link works for them. Each guest needs a Jellyfin account with permission to play the video. Some browsers require guests to click **Enable playback** after the host starts the video.
+### From the Jellyfin player (recommended)
 
-The link expires after 12 hours, when the host ends the session, or when the server restarts. The Jellyfin login that created the session controls playback. Reloading the same tab keeps those controls available.
+1. Open Jellyfin in your browser using the server address your guests can reach and start playing any movie, episode, or video.
+2. Click the **Watch Party** icon in the video player controls (next to the fullscreen button).
+3. The invitation link is created and copied to your clipboard automatically. Send it to your friends.
+4. When a guest opens the link, they join the synchronized playback immediately (or after signing in with their Jellyfin account if they are not already logged in).
+5. Your play, pause, and seek actions in the Jellyfin player stay synchronized for all guests until you click **End Watch Party** or close the player.
+
+### Standalone page
+
+You can also open `https://your-server/WatchParty/` directly (or `https://your-server/jellyfin/WatchParty/` if Jellyfin uses a base path) to sign in, browse your library, and start a session.
+
+The link expires after 12 hours, when the host ends the session, or when the server restarts. Each guest needs a Jellyfin account with permission to play the video. Some browsers require guests to click **Enable playback** after the host starts the video.
 
 Playback takes place in the plugin's web player. Compatible MP4 files play directly. For other supported files, Jellyfin prepares an HLS stream according to each account's playback and transcoding permissions.
 

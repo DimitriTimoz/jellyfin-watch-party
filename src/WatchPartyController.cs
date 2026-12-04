@@ -37,7 +37,7 @@ public sealed class WatchPartyController(RoomStore rooms, ILibraryManager librar
     [AllowAnonymous]
     public IActionResult StaticAsset(string name) => name switch
     {
-        "app.js" or "player.js" or "hls.min.js" => Asset(name, "text/javascript; charset=utf-8"),
+        "app.js" or "player.js" or "hls.min.js" or "inject.js" => Asset(name, "text/javascript; charset=utf-8"),
         "app.css" => Asset(name, "text/css; charset=utf-8"),
         "hls-license.txt" => Asset(name, "text/plain; charset=utf-8"),
         _ => NotFound()

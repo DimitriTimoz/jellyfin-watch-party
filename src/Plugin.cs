@@ -1,6 +1,7 @@
 using MediaBrowser.Common.Plugins;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Plugins;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Jellyfin.Plugin.WatchParty;
@@ -21,5 +22,8 @@ public sealed class Plugin : BasePlugin
 public sealed class ServiceRegistrator : IPluginServiceRegistrator
 {
     public void RegisterServices(IServiceCollection services, IServerApplicationHost applicationHost)
-        => services.AddSingleton(new RoomStore(TimeProvider.System));
+    {
+        services.AddSingleton(new RoomStore(TimeProvider.System));
+        services.AddSingleton<IStartupFilter, WebInjectionStartupFilter>();
+    }
 }

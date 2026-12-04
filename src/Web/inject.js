@@ -1,0 +1,426 @@
+(() => {
+  const scriptSrc = document.currentScript?.src;
+  if (!scriptSrc) return;
+
+  const watchPartyBase = new URL("./", scriptSrc);
+  const serverBase = new URL("../", watchPartyBase);
+
+  let active = null;
+  let popoverVisible = false;
+  let starting = false;
+  let commandQueue = Promise.resolve();
+  let scheduledScan = false;
+
+  function getAuth() {
+    const client = window.ApiClient;
+    if (client?.accessToken) {
+      const token = client.accessToken();
+      if (token) {
+        return {
+          token,
+          deviceId: client.deviceId?.() || "watchparty-web"
+        };
+      }
+    }
+
+    try {
+      const creds = JSON.parse(localStorage.getItem("jellyfin_credentials") || "null");
+      const servers = Array.isArray(creds?.Servers) ? creds.Servers : [];
+      const match =
+        servers.find(s => s?.AccessToken && [s.ManualAddress, s.LocalAddress, s.RemoteAddress].some(a => a?.startsWith(location.origin))) ||
+        servers.find(s => s?.AccessToken);
+      if (match?.AccessToken) {
+        return {
+          token: match.AccessToken,
+          deviceId: match.DeviceId || "watchparty-web"
+        };
+      }
+    } catch {
+      // Ignore malformed localStorage entries.
+    }
+
+    return null;
+  }
+
+  function authHeader(auth) {
+    return `MediaBrowser Client="Watch Party", Device="Web", DeviceId="${auth.deviceId}", Version="1.0.2", Token="${auth.token}"`;
+  }
+
+  async function api(url, { method = "GET", body, keepalive = false } = {}) {
+    const auth = getAuth();
+    if (!auth) throw new Error("Not signed in to Jellyfin.");
+
+    const response = await fetch(url, {
+      method,
+      headers: {
+        "Authorization": authHeader(auth),
+        ...(body && { "Content-Type": "application/json" })
+      },
+      body: body && JSON.stringify(body),
+      cache: "no-store",
+      keepalive
+    });
+
+    if (!response.ok) {
+      throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
+    }
+    return response.status === 204 ? undefined : response.json();
+  }
+
+  function extractItemId(url) {
+    if (!url) return null;
+    const videoMatch = url.match(/\/Videos\/([0-9a-fA-F-]{32,36})\//i);
+    if (videoMatch) return videoMatch[1];
+    const infoMatch = url.match(/\/Items\/([0-9a-fA-F-]{32,36})\/PlaybackInfo/i);
+    return infoMatch ? infoMatch[1] : null;
+  }
+
+  async function findPlayingItemId(video) {
+    const fromSrc = extractItemId(video?.currentSrc || video?.src);
+    if (fromSrc) return fromSrc;
+
+    const entries = performance.getEntriesByType("resource");
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      const id = extractItemId(entries[i].name);
+      if (id) return id;
+    }
+
+    const auth = getAuth();
+    if (auth) {
+      try {
+        const sessions = await api(new URL(`Sessions?DeviceId=${encodeURIComponent(auth.deviceId)}`, serverBase));
+        const playing = Array.isArray(sessions) ? sessions.find(s => s?.NowPlayingItem?.Id) : null;
+        if (playing?.NowPlayingItem?.Id) return playing.NowPlayingItem.Id;
+      } catch {
+        // Non-admin users may not have access to /Sessions; ignore and fall through.
+      }
+    }
+
+    return null;
+  }
+
+  function sendCommand(command, position) {
+    if (!active) return;
+    const code = active.code;
+    commandQueue = commandQueue
+      .then(() => api(new URL(`Rooms/${encodeURIComponent(code)}/Playback`, watchPartyBase), {
+        method: "POST",
+        body: { Command: command, ...(position !== undefined && { Position: position }) }
+      }))
+      .catch(() => {});
+  }
+
+  function updateButtonState() {
+    const button = document.querySelector("#videoOsdPage .btnWatchParty");
+    if (!button) return;
+    button.style.color = active ? "#00a4dc" : "";
+    button.setAttribute("aria-pressed", active ? "true" : "false");
+    button.title = active ? "Watch Party (active)" : "Watch Party";
+  }
+
+  function removePopover() {
+    document.getElementById("watchparty-osd-popover")?.remove();
+    popoverVisible = false;
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function showPopover({ inviteUrl = "", statusText = "", isError = false } = {}) {
+    const page = document.getElementById("videoOsdPage");
+    if (!page) return;
+
+    removePopover();
+    popoverVisible = true;
+
+    const card = document.createElement("div");
+    card.id = "watchparty-osd-popover";
+    Object.assign(card.style, {
+      position: "fixed",
+      right: "24px",
+      bottom: "112px",
+      width: "min(380px, calc(100vw - 32px))",
+      padding: "14px 16px",
+      borderRadius: "10px",
+      background: "rgba(24, 24, 28, 0.95)",
+      backdropFilter: "blur(12px)",
+      border: "1px solid rgba(255, 255, 255, 0.14)",
+      boxShadow: "0 12px 32px rgba(0, 0, 0, 0.55)",
+      color: "#fff",
+      fontFamily: "inherit",
+      fontSize: "14px",
+      zIndex: "999999",
+      display: "grid",
+      gap: "10px"
+    });
+
+    for (const evt of ["click", "mousedown", "mouseup", "pointerdown", "touchstart", "keydown"]) {
+      card.addEventListener(evt, e => e.stopPropagation());
+    }
+
+    const header = document.createElement("div");
+    Object.assign(header.style, {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: "8px"
+    });
+
+    const title = document.createElement("strong");
+    title.textContent = "Watch Party";
+    title.style.fontSize = "15px";
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.textContent = "×";
+    closeBtn.setAttribute("aria-label", "Close");
+    Object.assign(closeBtn.style, {
+      background: "transparent",
+      border: "none",
+      color: "rgba(255,255,255,0.75)",
+      fontSize: "20px",
+      lineHeight: "1",
+      cursor: "pointer",
+      padding: "2px 6px"
+    });
+    closeBtn.addEventListener("click", removePopover);
+    header.append(title, closeBtn);
+    card.append(header);
+
+    const status = document.createElement("div");
+    status.textContent = statusText;
+    status.style.color = isError ? "#ff8a80" : "rgba(255,255,255,0.8)";
+    status.style.fontSize = "13px";
+    card.append(status);
+
+    if (inviteUrl) {
+      const row = document.createElement("div");
+      Object.assign(row.style, { display: "flex", gap: "8px", alignItems: "center" });
+
+      const input = document.createElement("input");
+      input.type = "url";
+      input.readOnly = true;
+      input.value = inviteUrl;
+      Object.assign(input.style, {
+        flex: "1",
+        minWidth: "0",
+        padding: "7px 9px",
+        borderRadius: "6px",
+        border: "1px solid rgba(255,255,255,0.18)",
+        background: "rgba(0,0,0,0.35)",
+        color: "#fff",
+        fontSize: "12px"
+      });
+      input.addEventListener("focus", () => input.select());
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.textContent = "Copy";
+      Object.assign(copyBtn.style, {
+        padding: "7px 12px",
+        borderRadius: "6px",
+        border: "none",
+        background: "#00a4dc",
+        color: "#fff",
+        fontWeight: "600",
+        fontSize: "12px",
+        cursor: "pointer",
+        flexShrink: "0"
+      });
+      copyBtn.addEventListener("click", async () => {
+        const ok = await copyText(inviteUrl);
+        if (!ok) {
+          input.focus();
+          input.select();
+        }
+        status.textContent = ok ? "Invite link copied!" : "Select and copy the link above.";
+      });
+
+      row.append(input, copyBtn);
+      card.append(row);
+
+      const stopBtn = document.createElement("button");
+      stopBtn.type = "button";
+      stopBtn.textContent = "End Watch Party";
+      Object.assign(stopBtn.style, {
+        padding: "7px 12px",
+        borderRadius: "6px",
+        border: "1px solid rgba(255, 107, 107, 0.4)",
+        background: "rgba(255, 107, 107, 0.14)",
+        color: "#ff9b9b",
+        fontWeight: "600",
+        fontSize: "12px",
+        cursor: "pointer",
+        justifySelf: "start"
+      });
+      stopBtn.addEventListener("click", () => stopWatchParty());
+      card.append(stopBtn);
+    }
+
+    page.append(card);
+  }
+
+  function stopWatchParty({ keepalive = false } = {}) {
+    if (!active) return;
+    const { code, cleanups } = active;
+    active = null;
+    for (const cleanup of cleanups) cleanup();
+    removePopover();
+    updateButtonState();
+
+    api(new URL(`Rooms/${encodeURIComponent(code)}`, watchPartyBase), {
+      method: "DELETE",
+      keepalive
+    }).catch(() => {});
+  }
+
+  async function startWatchParty() {
+    if (starting) return;
+    const video = document.querySelector("#videoOsdPage video, .videoPlayerContainer video");
+    if (!video) {
+      showPopover({ statusText: "No active video player found.", isError: true });
+      return;
+    }
+
+    starting = true;
+    try {
+      const itemId = await findPlayingItemId(video);
+      if (!itemId) {
+        showPopover({ statusText: "Could not detect the playing video ID.", isError: true });
+        return;
+      }
+
+      const room = await api(new URL("Rooms", watchPartyBase), {
+        method: "POST",
+        body: { ItemId: itemId }
+      });
+
+      const onPlay = () => {
+        if (Number.isFinite(video.currentTime)) {
+          sendCommand("seek", video.currentTime);
+        }
+        sendCommand("play");
+      };
+      const onPause = () => {
+        if (!video.ended) sendCommand("pause");
+      };
+      const onSeeked = () => {
+        if (Number.isFinite(video.currentTime)) {
+          sendCommand("seek", video.currentTime);
+        }
+      };
+      const onEnded = () => sendCommand("stop");
+
+      video.addEventListener("play", onPlay);
+      video.addEventListener("pause", onPause);
+      video.addEventListener("seeked", onSeeked);
+      video.addEventListener("ended", onEnded);
+
+      const code = room.Code ?? room.code;
+      const inviteUrl = new URL(`#${new URLSearchParams({ join: code }).toString()}`, watchPartyBase).href;
+
+      active = {
+        code,
+        itemId,
+        video,
+        inviteUrl,
+        cleanups: [
+          () => video.removeEventListener("play", onPlay),
+          () => video.removeEventListener("pause", onPause),
+          () => video.removeEventListener("seeked", onSeeked),
+          () => video.removeEventListener("ended", onEnded)
+        ]
+      };
+
+      if (Number.isFinite(video.currentTime) && video.currentTime > 0) {
+        sendCommand("seek", video.currentTime);
+      }
+      sendCommand(video.paused ? "pause" : "play");
+
+      updateButtonState();
+      const copied = await copyText(inviteUrl);
+      showPopover({
+        inviteUrl,
+        statusText: copied
+          ? "Invite link copied — share it with your friends."
+          : "Share this link with your friends."
+      });
+    } catch (error) {
+      const msg = error?.status === 429
+        ? "Too many active Watch Party sessions."
+        : "Could not start Watch Party.";
+      showPopover({ statusText: msg, isError: true });
+    } finally {
+      starting = false;
+    }
+  }
+
+  function handleButtonClick(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (active) {
+      if (popoverVisible) {
+        removePopover();
+      } else {
+        showPopover({
+          inviteUrl: active.inviteUrl,
+          statusText: "Share this link with your friends."
+        });
+      }
+      return;
+    }
+    startWatchParty();
+  }
+
+  function createWatchPartyButton() {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("is", "paper-icon-button-light");
+    button.className = "btnWatchParty autoSize paper-icon-button-light";
+    button.title = "Watch Party";
+    button.setAttribute("aria-label", "Watch Party");
+    button.innerHTML =
+      '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" style="display:block">' +
+      '<path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>' +
+      "</svg>";
+    button.addEventListener("click", handleButtonClick);
+    return button;
+  }
+
+  function syncDom() {
+    scheduledScan = false;
+
+    if (active && !active.video.isConnected) {
+      stopWatchParty();
+    }
+
+    const buttons = document.querySelector("#videoOsdPage .osdControls .buttons");
+    if (buttons && !buttons.querySelector(".btnWatchParty")) {
+      const btn = createWatchPartyButton();
+      const fullscreen = buttons.querySelector(".btnFullscreen");
+      if (fullscreen) {
+        buttons.insertBefore(btn, fullscreen);
+      } else {
+        buttons.append(btn);
+      }
+      updateButtonState();
+    }
+  }
+
+  function scheduleSync() {
+    if (scheduledScan) return;
+    scheduledScan = true;
+    requestAnimationFrame(syncDom);
+  }
+
+  const observer = new MutationObserver(scheduleSync);
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+  window.addEventListener("pagehide", () => stopWatchParty({ keepalive: true }));
+  scheduleSync();
+})();

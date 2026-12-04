@@ -13,6 +13,7 @@ let page = 0;
 let listRequest = 0;
 let creating = false;
 let commanding = false;
+let triedSavedCredentials = false;
 let player;
 
 function newDeviceId() {
@@ -20,7 +21,7 @@ function newDeviceId() {
 }
 
 function authHeader(token = session?.token) {
-  const fields = `Client="Watch Party", Device="Web", DeviceId="${deviceId}", Version="1.0.1"`;
+  const fields = `Client="Watch Party", Device="Web", DeviceId="${deviceId}", Version="1.0.2"`;
   return "MediaBrowser " + fields + (token ? `, Token="${token}"` : "");
 }
 
@@ -71,8 +72,28 @@ function clearSession() {
   deviceId = newDeviceId();
 }
 
+function restoreJellyfinCredentials() {
+  if (triedSavedCredentials) return false;
+  triedSavedCredentials = true;
+  try {
+    const creds = JSON.parse(localStorage.getItem("jellyfin_credentials") || "null");
+    const servers = Array.isArray(creds?.Servers) ? creds.Servers : [];
+    const match =
+      servers.find(s => s?.AccessToken && [s.ManualAddress, s.LocalAddress, s.RemoteAddress].some(a => a?.startsWith(location.origin))) ||
+      servers.find(s => s?.AccessToken);
+    if (!match?.AccessToken) return false;
+
+    session = { token: match.AccessToken, deviceId: match.DeviceId || deviceId };
+    deviceId = session.deviceId;
+    sessionStorage.setItem(storageKey, JSON.stringify(session));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function openPage() {
-  if (!session) {
+  if (!session && !restoreJellyfinCredentials()) {
     get("login-title").textContent = invitedRoom() ? "Join a session" : "Sign in to Jellyfin";
     view("login");
     return;
