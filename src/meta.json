@@ -1,0 +1,13 @@
+{
+  "category": "General",
+  "description": "Séances de visionnage synchronisées avec liens d’invitation.",
+  "guid": "38a5bbe2-c176-4b9e-9140-ed375709d679",
+  "name": "Watch Party",
+  "overview": "Regardez une vidéo Jellyfin à plusieurs.",
+  "owner": "jellyfin-watch-party",
+  "targetAbi": "12.4.0.0",
+  "version": "1.0.0.0",
+  "status": "Active",
+  "autoUpdate": false,
+  "assemblies": ["Jellyfin.Plugin.WatchParty.dll"]
+}

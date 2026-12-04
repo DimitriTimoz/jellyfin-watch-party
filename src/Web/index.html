@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watch Party · Jellyfin</title>
+  <link rel="stylesheet" href="app.css">
+  <script defer src="hls.min.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <strong>Watch Party</strong>
+    <button id="logout" type="button" class="quiet" hidden>Se déconnecter</button>
+  </header>
+
+  <main>
+    <section id="login" class="login" hidden>
+      <h1 id="login-title">Connexion à Jellyfin</h1>
+      <p>Identifiez-vous avec votre compte Jellyfin.</p>
+      <form id="login-form">
+        <label>Nom d’utilisateur <input name="username" autocomplete="username" required></label>
+        <label>Mot de passe <input name="password" type="password" autocomplete="current-password"></label>
+        <button type="submit" class="primary">Se connecter</button>
+      </form>
+    </section>
+
+    <section id="library" hidden>
+      <div class="section-header">
+        <div>
+          <h1>Créer une séance</h1>
+          <p>Choisissez une vidéo de votre bibliothèque.</p>
+        </div>
+        <form id="search-form" role="search">
+          <label for="search">Rechercher une vidéo</label>
+          <div class="field-row">
+            <input id="search" type="search" maxlength="160" placeholder="Titre">
+            <button type="submit">Rechercher</button>
+          </div>
+        </form>
+      </div>
+      <ul id="results"></ul>
+      <div id="pagination" class="field-row" hidden>
+        <button id="previous" type="button">Précédent</button>
+        <span id="results-page"></span>
+        <button id="next" type="button">Suivant</button>
+      </div>
+    </section>
+
+    <section id="room" hidden>
+      <div class="section-header">
+        <div>
+          <p id="role"></p>
+          <h1 id="media-title"></h1>
+        </div>
+        <button id="leave" type="button" class="quiet">Quitter la séance</button>
+      </div>
+      <div class="player">
+        <video id="video" playsinline preload="auto" aria-label="Vidéo de la séance"></video>
+        <button id="enable-video" class="primary overlay" type="button" hidden>Activer la lecture</button>
+      </div>
+      <div class="player-controls">
+        <div class="time-row">
+          <input id="seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Position de lecture" hidden>
+          <progress id="progress" max="1" value="0" aria-label="Progression de la séance" hidden></progress>
+          <span id="time">0:00</span>
+        </div>
+        <div class="player-actions">
+          <div id="host-controls" class="field-row" hidden>
+            <button id="play" type="button" class="primary">Lire</button>
+            <button id="stop" type="button">Arrêter</button>
+          </div>
+          <span id="playback-state"></span>
+          <div class="field-row local-controls">
+            <button id="mute" type="button" aria-pressed="false">Couper le son</button>
+            <button id="fullscreen" type="button" hidden>Plein écran</button>
+          </div>
+        </div>
+      </div>
+      <div id="invite" hidden>
+        <label for="invite-url">Lien d’invitation</label>
+        <div class="field-row">
+          <input id="invite-url" type="url" readonly>
+          <button id="copy" type="button">Copier</button>
+        </div>
+        <span id="copy-status" role="status"></span>
+      </div>
+    </section>
+
+    <p id="notice" role="status" hidden></p>
+  </main>
+</body>
+</html>
