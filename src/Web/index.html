@@ -11,18 +11,13 @@
 <body>
   <header class="masthead">
     <strong>Watch Party</strong>
-    <button id="logout" type="button" class="quiet" hidden>Sign out</button>
   </header>
 
   <main>
-    <section id="login" class="login" hidden>
-      <h1 id="login-title">Sign in to Jellyfin</h1>
-      <p>Use your Jellyfin account.</p>
-      <form id="login-form">
-        <label>Username <input name="username" autocomplete="username" required></label>
-        <label>Password <input name="password" type="password" autocomplete="current-password"></label>
-        <button type="submit" class="primary">Sign in</button>
-      </form>
+    <section id="empty-state" class="login" hidden>
+      <h1>Start a Watch Party in Jellyfin</h1>
+      <p>Play any video in Jellyfin and click the Watch Party button in the player controls to get an invitation link.</p>
+      <p><a class="primary-link" href="../web/">Open Jellyfin</a></p>
     </section>
 
     <section id="guest-join" class="login" hidden>
@@ -32,28 +27,6 @@
         <label>Your name <input id="guest-name" name="name" maxlength="40" placeholder="Guest" autocomplete="nickname"></label>
         <button type="submit" class="primary">Join session</button>
       </form>
-    </section>
-
-    <section id="library" hidden>
-      <div class="section-header">
-        <div>
-          <h1>Create a session</h1>
-          <p>Choose a video from your library.</p>
-        </div>
-        <form id="search-form" role="search">
-          <label for="search">Search for a video</label>
-          <div class="field-row">
-            <input id="search" type="search" maxlength="160" placeholder="Title">
-            <button type="submit">Search</button>
-          </div>
-        </form>
-      </div>
-      <ul id="results"></ul>
-      <div id="pagination" class="field-row" hidden>
-        <button id="previous" type="button">Previous</button>
-        <span id="results-page"></span>
-        <button id="next" type="button">Next</button>
-      </div>
     </section>
 
     <section id="room" hidden>

@@ -186,6 +186,37 @@ public sealed class WatchPartyController(
         await response.Content.CopyToAsync(Response.Body, HttpContext.RequestAborted).ConfigureAwait(false);
     }
 
+    [HttpPost("Rooms/{code}/Media")]
+    public ActionResult<RoomState> ChangeMedia(string code, CreateRoom request)
+    {
+        var session = Session();
+        if (session is null)
+        {
+            return Forbid();
+        }
+
+        var room = rooms.Find(code);
+        if (room is null)
+        {
+            return NotFound();
+        }
+
+        if (room.HostSession != session)
+        {
+            return Forbid();
+        }
+
+        var video = PlayableVideo(request.ItemId);
+        if (video?.RunTimeTicks is not > 0)
+        {
+            return NotFound();
+        }
+
+        var duration = TimeSpan.FromTicks(video.RunTimeTicks.Value).TotalSeconds;
+        var state = rooms.ChangeMedia(code, session, video.Id, video.Name, duration);
+        return state is null ? NotFound() : Ok(state);
+    }
+
     [HttpPost("Rooms/{code}/Playback")]
     public ActionResult<RoomState> Update(string code, PlaybackUpdate request)
     {

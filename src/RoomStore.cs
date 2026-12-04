@@ -13,8 +13,11 @@ internal enum PlaybackCommand
 internal sealed record Viewer(string Id, string Name, DateTimeOffset LastSeen);
 
 internal sealed record Room(
-    string Code, Guid ItemId, string Title, double Duration, Guid HostId, string HostSession, string HostToken, DateTimeOffset ExpiresAt)
+    string Code, Guid HostId, string HostSession, string HostToken, DateTimeOffset ExpiresAt)
 {
+    internal Guid ItemId { get; set; }
+    internal string Title { get; set; } = string.Empty;
+    internal double Duration { get; set; }
     internal double Position { get; set; }
     internal long ChangedAt { get; set; }
     internal bool Playing { get; set; }
@@ -52,7 +55,12 @@ public sealed class RoomStore(TimeProvider clock)
             }
 
             var code = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
-            var room = new Room(code, itemId, title, duration, hostId, hostSession, hostToken, now + Lifetime);
+            var room = new Room(code, hostId, hostSession, hostToken, now + Lifetime)
+            {
+                ItemId = itemId,
+                Title = title,
+                Duration = duration
+            };
             _rooms.Add(code, room);
             return Snapshot(room, hostSession);
         }
@@ -151,6 +159,27 @@ public sealed class RoomStore(TimeProvider clock)
                 _ => false
             };
             room.ChangedAt = now;
+            room.Revision++;
+            return Snapshot(room, session);
+        }
+    }
+
+    internal RoomState? ChangeMedia(string code, string session, Guid itemId, string title, double duration)
+    {
+        lock (_rooms)
+        {
+            var room = Find(code);
+            if (room is null || room.HostSession != session)
+            {
+                return null;
+            }
+
+            room.ItemId = itemId;
+            room.Title = title;
+            room.Duration = duration;
+            room.Position = 0;
+            room.Playing = false;
+            room.ChangedAt = clock.GetTimestamp();
             room.Revision++;
             return Snapshot(room, session);
         }

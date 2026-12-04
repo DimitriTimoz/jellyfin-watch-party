@@ -5,11 +5,31 @@
   const watchPartyBase = new URL("./", scriptSrc);
   const serverBase = new URL("../", watchPartyBase);
 
+  const activeStorageKey = "watch-party:host-room";
   let active = null;
-  let popoverVisible = false;
   let starting = false;
   let commandQueue = Promise.resolve();
   let scheduledScan = false;
+  let lastObservedItemId = null;
+
+  function observeUrlForItemId(url) {
+    const id = extractItemId(typeof url === "string" ? url : url?.url);
+    if (id) lastObservedItemId = id;
+  }
+
+  const nativeFetch = window.fetch;
+  if (typeof nativeFetch === "function") {
+    window.fetch = function (input, init) {
+      observeUrlForItemId(input);
+      return nativeFetch.apply(this, arguments);
+    };
+  }
+
+  const nativeXhrOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (_method, url) {
+    observeUrlForItemId(url);
+    return nativeXhrOpen.apply(this, arguments);
+  };
 
   function getAuth() {
     const client = window.ApiClient;
@@ -43,7 +63,7 @@
   }
 
   function authHeader(auth) {
-    return `MediaBrowser Client="Watch Party", Device="Web", DeviceId="${auth.deviceId}", Version="1.0.4", Token="${auth.token}"`;
+    return `MediaBrowser Client="Watch Party", Device="Web", DeviceId="${auth.deviceId}", Version="1.0.5", Token="${auth.token}"`;
   }
 
   async function api(url, { method = "GET", body, keepalive = false } = {}) {
@@ -79,11 +99,7 @@
     const fromSrc = extractItemId(video?.currentSrc || video?.src);
     if (fromSrc) return fromSrc;
 
-    const entries = performance.getEntriesByType("resource");
-    for (let i = entries.length - 1; i >= 0; i -= 1) {
-      const id = extractItemId(entries[i].name);
-      if (id) return id;
-    }
+    if (lastObservedItemId) return lastObservedItemId;
 
     const auth = getAuth();
     if (auth) {
@@ -115,42 +131,43 @@
   }
 
   function updateButtonState() {
-    const button = document.querySelector("#videoOsdPage .btnWatchParty");
-    if (!button) return;
+    const buttons = document.querySelectorAll("#videoOsdPage .btnWatchParty");
     const count = active?.viewers?.length || 0;
-    button.style.color = active ? "#00a4dc" : "";
-    button.style.position = "relative";
-    button.setAttribute("aria-pressed", active ? "true" : "false");
-    button.title = active
-      ? (count ? `Watch Party (${count} watching)` : "Watch Party (active)")
-      : "Watch Party";
+    for (const button of buttons) {
+      button.style.color = active ? "#00a4dc" : "";
+      button.style.position = "relative";
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+      button.title = active
+        ? (count ? `Watch Party (${count} watching)` : "Watch Party (active)")
+        : "Watch Party";
 
-    let badge = button.querySelector(".watchparty-badge");
-    if (active && count > 0) {
-      if (!badge) {
-        badge = document.createElement("span");
-        badge.className = "watchparty-badge";
-        Object.assign(badge.style, {
-          position: "absolute",
-          top: "2px",
-          right: "2px",
-          minWidth: "16px",
-          height: "16px",
-          padding: "0 4px",
-          borderRadius: "999px",
-          background: "#00a4dc",
-          color: "#fff",
-          fontSize: "10px",
-          fontWeight: "700",
-          lineHeight: "16px",
-          textAlign: "center",
-          pointerEvents: "none"
-        });
-        button.append(badge);
+      let badge = button.querySelector(".watchparty-badge");
+      if (active && count > 0) {
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.className = "watchparty-badge";
+          Object.assign(badge.style, {
+            position: "absolute",
+            top: "2px",
+            right: "2px",
+            minWidth: "16px",
+            height: "16px",
+            padding: "0 4px",
+            borderRadius: "999px",
+            background: "#00a4dc",
+            color: "#fff",
+            fontSize: "10px",
+            fontWeight: "700",
+            lineHeight: "16px",
+            textAlign: "center",
+            pointerEvents: "none"
+          });
+          button.append(badge);
+        }
+        badge.textContent = String(count);
+      } else if (badge) {
+        badge.remove();
       }
-      badge.textContent = String(count);
-    } else if (badge) {
-      badge.remove();
     }
 
     const viewersEl = document.getElementById("watchparty-osd-viewers");
@@ -161,7 +178,6 @@
 
   function removePopover() {
     document.getElementById("watchparty-osd-popover")?.remove();
-    popoverVisible = false;
   }
 
   async function copyText(text) {
@@ -174,11 +190,7 @@
   }
 
   function showPopover({ inviteUrl = "", statusText = "", isError = false } = {}) {
-    const page = document.getElementById("videoOsdPage");
-    if (!page) return;
-
     removePopover();
-    popoverVisible = true;
 
     const card = document.createElement("div");
     card.id = "watchparty-osd-popover";
@@ -311,14 +323,29 @@
       card.append(stopBtn);
     }
 
-    page.append(card);
+    document.body.append(card);
+  }
+
+  function saveActive() {
+    if (!active) {
+      sessionStorage.removeItem(activeStorageKey);
+      return;
+    }
+    sessionStorage.setItem(activeStorageKey, JSON.stringify({
+      code: active.code,
+      itemId: active.itemId,
+      inviteUrl: active.inviteUrl
+    }));
   }
 
   function stopWatchParty({ keepalive = false } = {}) {
     if (!active) return;
-    const { code, cleanups } = active;
+    const { code, cleanups, videoCleanups, graceTimer } = active;
     active = null;
+    saveActive();
+    if (graceTimer) clearTimeout(graceTimer);
     for (const cleanup of cleanups) cleanup();
+    for (const cleanup of videoCleanups) cleanup();
     removePopover();
     updateButtonState();
 
@@ -326,6 +353,77 @@
       method: "DELETE",
       keepalive
     }).catch(() => {});
+  }
+
+  async function syncMediaChange(video) {
+    if (!active || active.video !== video) return;
+    const nextItemId = await findPlayingItemId(video);
+    if (!active || active.video !== video || !nextItemId) return;
+
+    if (nextItemId.replaceAll("-", "").toLowerCase() !== active.itemId.replaceAll("-", "").toLowerCase()) {
+      const currentCode = active.code;
+      try {
+        await api(new URL(`Rooms/${encodeURIComponent(currentCode)}/Media`, watchPartyBase), {
+          method: "POST",
+          body: { ItemId: nextItemId }
+        });
+        if (!active || active.code !== currentCode) return;
+        active.itemId = nextItemId;
+        saveActive();
+        if (Number.isFinite(video.currentTime) && video.currentTime > 0) {
+          sendCommand("seek", video.currentTime);
+        }
+        sendCommand(video.paused ? "pause" : "play");
+      } catch {
+        // Ignore transient media-switch errors.
+      }
+    }
+  }
+
+  function attachVideo(video) {
+    if (!active) return;
+    for (const cleanup of active.videoCleanups) cleanup();
+    active.videoCleanups = [];
+    active.video = video;
+    if (active.graceTimer) {
+      clearTimeout(active.graceTimer);
+      active.graceTimer = null;
+    }
+
+    const onPlay = () => {
+      if (Number.isFinite(video.currentTime)) {
+        sendCommand("seek", video.currentTime);
+      }
+      sendCommand("play");
+    };
+    const onPause = () => {
+      if (!video.ended) sendCommand("pause");
+    };
+    const onSeeked = () => {
+      if (Number.isFinite(video.currentTime)) {
+        sendCommand("seek", video.currentTime);
+      }
+    };
+    const onEnded = () => sendCommand("stop");
+    const onLoadedMetadata = () => { void syncMediaChange(video); };
+
+    video.addEventListener("play", onPlay);
+    video.addEventListener("pause", onPause);
+    video.addEventListener("seeked", onSeeked);
+    video.addEventListener("ended", onEnded);
+    video.addEventListener("loadedmetadata", onLoadedMetadata);
+
+    active.videoCleanups = [
+      () => video.removeEventListener("play", onPlay),
+      () => video.removeEventListener("pause", onPause),
+      () => video.removeEventListener("seeked", onSeeked),
+      () => video.removeEventListener("ended", onEnded),
+      () => video.removeEventListener("loadedmetadata", onLoadedMetadata)
+    ];
+
+    if (video.readyState >= 1) {
+      void syncMediaChange(video);
+    }
   }
 
   async function startWatchParty() {
@@ -349,27 +447,6 @@
         body: { ItemId: itemId }
       });
 
-      const onPlay = () => {
-        if (Number.isFinite(video.currentTime)) {
-          sendCommand("seek", video.currentTime);
-        }
-        sendCommand("play");
-      };
-      const onPause = () => {
-        if (!video.ended) sendCommand("pause");
-      };
-      const onSeeked = () => {
-        if (Number.isFinite(video.currentTime)) {
-          sendCommand("seek", video.currentTime);
-        }
-      };
-      const onEnded = () => sendCommand("stop");
-
-      video.addEventListener("play", onPlay);
-      video.addEventListener("pause", onPause);
-      video.addEventListener("seeked", onSeeked);
-      video.addEventListener("ended", onEnded);
-
       const code = room.Code ?? room.code;
       const inviteUrl = new URL(`#${new URLSearchParams({ join: code }).toString()}`, watchPartyBase).href;
 
@@ -388,17 +465,16 @@
       active = {
         code,
         itemId,
-        video,
+        video: null,
         inviteUrl,
         viewers: room.Viewers || room.viewers || [],
-        cleanups: [
-          () => clearInterval(pollTimer),
-          () => video.removeEventListener("play", onPlay),
-          () => video.removeEventListener("pause", onPause),
-          () => video.removeEventListener("seeked", onSeeked),
-          () => video.removeEventListener("ended", onEnded)
-        ]
+        graceTimer: null,
+        cleanups: [() => clearInterval(pollTimer)],
+        videoCleanups: []
       };
+      saveActive();
+
+      attachVideo(video);
 
       if (Number.isFinite(video.currentTime) && video.currentTime > 0) {
         sendCommand("seek", video.currentTime);
@@ -427,7 +503,7 @@
     event.preventDefault();
     event.stopPropagation();
     if (active) {
-      if (popoverVisible) {
+      if (document.getElementById("watchparty-osd-popover")) {
         removePopover();
       } else {
         showPopover({
@@ -458,20 +534,35 @@
   function syncDom() {
     scheduledScan = false;
 
-    if (active && !active.video.isConnected) {
-      stopWatchParty();
+    if (active) {
+      if (active.video && !active.video.isConnected) {
+        for (const cleanup of active.videoCleanups) cleanup();
+        active.videoCleanups = [];
+        active.video = null;
+        if (!active.graceTimer) {
+          active.graceTimer = setTimeout(() => stopWatchParty(), 15000);
+        }
+      }
+
+      if (!active.video) {
+        const nextVideo = document.querySelector("#videoOsdPage video, .videoPlayerContainer video");
+        if (nextVideo?.isConnected) {
+          attachVideo(nextVideo);
+        }
+      }
     }
 
-    const buttons = document.querySelector("#videoOsdPage .osdControls .buttons");
-    if (buttons && !buttons.querySelector(".btnWatchParty")) {
-      const btn = createWatchPartyButton();
-      const fullscreen = buttons.querySelector(".btnFullscreen");
-      if (fullscreen) {
-        buttons.insertBefore(btn, fullscreen);
-      } else {
-        buttons.append(btn);
+    for (const buttons of document.querySelectorAll("#videoOsdPage .osdControls .buttons")) {
+      if (!buttons.querySelector(".btnWatchParty")) {
+        const btn = createWatchPartyButton();
+        const fullscreen = buttons.querySelector(".btnFullscreen");
+        if (fullscreen) {
+          buttons.insertBefore(btn, fullscreen);
+        } else {
+          buttons.append(btn);
+        }
+        updateButtonState();
       }
-      updateButtonState();
     }
   }
 
@@ -481,8 +572,42 @@
     requestAnimationFrame(syncDom);
   }
 
+  function restoreActiveRoom() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(activeStorageKey) || "null");
+      if (!saved?.code || !saved?.itemId) return;
+      const code = saved.code;
+      const pollTimer = setInterval(async () => {
+        if (!active || active.code !== code) return;
+        try {
+          const state = await api(new URL(`Rooms/${encodeURIComponent(code)}`, watchPartyBase));
+          if (!active || active.code !== code) return;
+          active.viewers = state.Viewers || state.viewers || [];
+          updateButtonState();
+        } catch (err) {
+          if (err?.status === 404 && active?.code === code) {
+            stopWatchParty();
+          }
+        }
+      }, 2000);
+
+      active = {
+        code,
+        itemId: saved.itemId,
+        video: null,
+        inviteUrl: saved.inviteUrl,
+        viewers: [],
+        graceTimer: setTimeout(() => stopWatchParty(), 15000),
+        cleanups: [() => clearInterval(pollTimer)],
+        videoCleanups: []
+      };
+    } catch {
+      // Ignore malformed sessionStorage.
+    }
+  }
+
+  restoreActiveRoom();
   const observer = new MutationObserver(scheduleSync);
   observer.observe(document.documentElement, { childList: true, subtree: true });
-  window.addEventListener("pagehide", () => stopWatchParty({ keepalive: true }));
   scheduleSync();
 })();

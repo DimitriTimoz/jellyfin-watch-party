@@ -5,7 +5,7 @@ Start a watch session with a movie, episode, or video from your library. The hos
 ## Installation
 
 1. Download the ZIP for your Jellyfin server version, **12.4.0** or **10.11.11**. [Latest Watch Party release](https://github.com/DimitriTimoz/jellyfin-watch-party/releases/latest)
-2. Extract `Jellyfin.Plugin.WatchParty.dll` and `meta.json` into `plugins/WatchParty_1.0.4.0/` in your Jellyfin data directory. With the official Docker image, this path is usually `/config/plugins/WatchParty_1.0.4.0/` inside the container.
+2. Extract `Jellyfin.Plugin.WatchParty.dll` and `meta.json` into `plugins/WatchParty_1.0.5.0/` in your Jellyfin data directory. With the official Docker image, this path is usually `/config/plugins/WatchParty_1.0.5.0/` inside the container.
 3. Restart Jellyfin. **Watch Party** appears in your installed plugins.
 4. Open `https://your-server/WatchParty/` in a browser. If Jellyfin uses a base path, include it, as in `https://your-server/jellyfin/WatchParty/`.
 
@@ -17,7 +17,7 @@ Start a watch session with a movie, episode, or video from your library. The hos
 2. Click the **Watch Party** icon in the video player controls (next to the fullscreen button).
 3. The invitation link is created and copied to your clipboard automatically. Send it to your friends.
 4. When a guest opens the link, they only enter a display name and join the synchronized playback immediately—no Jellyfin account is required for guests.
-5. Your play, pause, and seek actions in the Jellyfin player stay synchronized for all guests, and you can see who is currently watching in the Watch Party panel until you click **End Watch Party** or close the player.
+5. Your play, pause, seek, and video/episode changes in the Jellyfin player stay synchronized for all guests, and you can see who is currently watching in the Watch Party panel until you click **End Watch Party** or leave the player.
 
 ### Standalone page
 
