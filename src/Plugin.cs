@@ -25,5 +25,6 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
     {
         services.AddSingleton(new RoomStore(TimeProvider.System));
         services.AddSingleton<IStartupFilter, WebInjectionStartupFilter>();
+        services.AddSingleton(new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }));
     }
 }

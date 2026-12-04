@@ -5,8 +5,13 @@ const video = get("video");
 const base = new URL("../", location.href);
 const pageSize = 24;
 const storageKey = "watch-party:" + base.pathname;
+const guestNameKey = "watch-party:guest-name";
+const viewerIdKey = "watch-party:viewer-id";
 let session = JSON.parse(sessionStorage.getItem(storageKey) || "null");
 let deviceId = session?.deviceId ?? newDeviceId();
+let viewerId = sessionStorage.getItem(viewerIdKey) ?? newDeviceId();
+sessionStorage.setItem(viewerIdKey, viewerId);
+let guestName = localStorage.getItem(guestNameKey) || "";
 let activeRoom;
 let search = "";
 let page = 0;
@@ -21,11 +26,11 @@ function newDeviceId() {
 }
 
 function authHeader(token = session?.token) {
-  const fields = `Client="Watch Party", Device="Web", DeviceId="${deviceId}", Version="1.0.3"`;
+  const fields = `Client="Watch Party", Device="Web", DeviceId="${deviceId}", Version="1.0.4"`;
   return "MediaBrowser " + fields + (token ? `, Token="${token}"` : "");
 }
 
-async function api(path, { method = "GET", body, auth = true } = {}) {
+async function api(path, { method = "GET", body, auth = true, keepalive = false } = {}) {
   const response = await fetch(new URL(path, base), {
     method,
     headers: {
@@ -34,7 +39,8 @@ async function api(path, { method = "GET", body, auth = true } = {}) {
     },
     body: body && JSON.stringify(body),
     cache: "no-store",
-    signal: AbortSignal.timeout(8000)
+    keepalive,
+    signal: keepalive ? undefined : AbortSignal.timeout(8000)
   });
   if (!response.ok) {
     throw Object.assign(new Error("Jellyfin rejected the request"), { status: response.status });
@@ -49,10 +55,17 @@ function notice(message = "") {
 }
 
 function view(id) {
-  for (const section of ["login", "library", "room"]) {
+  for (const section of ["login", "guest-join", "library", "room"]) {
     get(section).hidden = section !== id;
   }
   get("logout").hidden = id !== "library";
+}
+
+function roomReadPath(code, includeViewer = true) {
+  const path = "WatchParty/Rooms/" + encodeURIComponent(code);
+  if (!includeViewer) return path;
+  const params = new URLSearchParams({ viewerId, name: guestName || "Guest" });
+  return `${path}?${params}`;
 }
 
 function invitedRoom() {
@@ -93,17 +106,30 @@ function restoreJellyfinCredentials() {
 }
 
 async function openPage() {
+  const code = invitedRoom();
   if (!session && !restoreJellyfinCredentials()) {
-    get("login-title").textContent = invitedRoom() ? "Join a session" : "Sign in to Jellyfin";
+    if (code) {
+      get("guest-name").value = guestName;
+      view("guest-join");
+      return;
+    }
+    get("login-title").textContent = "Sign in to Jellyfin";
     view("login");
     return;
   }
 
-  const code = invitedRoom();
   if (code) {
     try {
+      if (!guestName && session?.token) {
+        try {
+          const me = await api("Users/Me");
+          if (me?.Name) guestName = me.Name;
+        } catch {
+          // Ignore and fall back to Guest.
+        }
+      }
       const start = performance.now();
-      const state = await api("WatchParty/Rooms/" + encodeURIComponent(code));
+      const state = await api(roomReadPath(code, true), { auth: !!session?.token });
       openRoom(state, start);
       return;
     } catch (error) {
@@ -112,7 +138,11 @@ async function openPage() {
         await openPage();
         return;
       }
-      showLibrary();
+      if (session) {
+        showLibrary();
+      } else {
+        view("guest-join");
+      }
       notice(roomError(error));
       return;
     }
@@ -120,6 +150,26 @@ async function openPage() {
 
   showLibrary();
 }
+
+get("guest-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const code = invitedRoom();
+  if (!code) return;
+  const submit = event.currentTarget.querySelector("button");
+  guestName = get("guest-name").value.trim() || "Guest";
+  localStorage.setItem(guestNameKey, guestName);
+  submit.disabled = true;
+  notice();
+  try {
+    const start = performance.now();
+    const state = await api(roomReadPath(code, true), { auth: false });
+    openRoom(state, start);
+  } catch (error) {
+    notice(roomError(error));
+  } finally {
+    submit.disabled = false;
+  }
+});
 
 get("login-form").addEventListener("submit", async event => {
   event.preventDefault();
@@ -275,7 +325,7 @@ function openRoom(state, start) {
   });
   player = currentPlayer;
   applyRoomState(room, state, start);
-  void currentPlayer.load(state.ItemId).catch(currentPlayer.handleError);
+  void currentPlayer.load(state.ItemId, state.Code).catch(currentPlayer.handleError);
   void poll(room);
 }
 
@@ -293,7 +343,7 @@ async function poll(room) {
     if (activeRoom !== room) return;
     const start = performance.now();
     try {
-      const state = await api(room.path);
+      const state = await api(roomReadPath(room.code, !room.state.IsHost), { auth: !!session?.token });
       if (activeRoom !== room) return;
       if (!room.connected) notice();
       applyRoomState(room, state, start);
@@ -355,15 +405,21 @@ function roomError(error) {
 }
 
 function closeRoom(expiredSession = false) {
+  const room = activeRoom;
   activeRoom = undefined;
+  if (room && !room.state?.IsHost) {
+    void api(`${room.path}/Viewers/${encodeURIComponent(viewerId)}`, { method: "DELETE", auth: false, keepalive: true }).catch(() => {});
+  }
   player.dispose();
   player = undefined;
   notice();
   if (expiredSession) {
     clearSession();
-  } else {
+  } else if (session) {
     updateLink();
     showLibrary();
+  } else {
+    view("guest-join");
   }
 }
 
@@ -382,6 +438,10 @@ function renderPlayback() {
   if (!get("seek").matches(":active") && !room.seeking) get("seek").value = position;
   get("progress").value = position;
   get("time").textContent = `${formatTime(position)} / ${formatTime(state.Duration)}`;
+  const viewers = state.Viewers || [];
+  get("viewers").textContent = viewers.length
+    ? `Watching (${viewers.length}): ${viewers.join(", ")}`
+    : "No viewers yet.";
 }
 
 async function command(commandName, position) {
@@ -458,7 +518,12 @@ get("leave").addEventListener("click", async () => {
 });
 
 window.addEventListener("pagehide", event => {
-  if (!event.persisted) player?.dispose();
+  if (!event.persisted) {
+    if (activeRoom && !activeRoom.state?.IsHost) {
+      void api(`${activeRoom.path}/Viewers/${encodeURIComponent(viewerId)}`, { method: "DELETE", auth: false, keepalive: true }).catch(() => {});
+    }
+    player?.dispose();
+  }
 });
 setInterval(renderPlayback, 250);
 void openPage();

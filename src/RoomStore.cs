@@ -10,13 +10,16 @@ internal enum PlaybackCommand
     Stop
 }
 
+internal sealed record Viewer(string Id, string Name, DateTimeOffset LastSeen);
+
 internal sealed record Room(
-    string Code, Guid ItemId, string Title, double Duration, Guid HostId, string HostSession, DateTimeOffset ExpiresAt)
+    string Code, Guid ItemId, string Title, double Duration, Guid HostId, string HostSession, string HostToken, DateTimeOffset ExpiresAt)
 {
     internal double Position { get; set; }
     internal long ChangedAt { get; set; }
     internal bool Playing { get; set; }
     internal long Revision { get; set; }
+    internal Dictionary<string, Viewer> Viewers { get; } = new(StringComparer.Ordinal);
 
     internal double PositionAt(TimeProvider clock, long now)
         => Math.Min(Duration, Position + (Playing ? clock.GetElapsedTime(ChangedAt, now).TotalSeconds : 0));
@@ -24,14 +27,16 @@ internal sealed record Room(
 
 public sealed record RoomState(
     string Code, Guid ItemId, string Title, double Duration, bool IsHost,
-    bool Playing, double Position, long Revision, DateTimeOffset ExpiresAt);
+    bool Playing, double Position, long Revision, DateTimeOffset ExpiresAt,
+    IReadOnlyList<string> Viewers);
 
 public sealed class RoomStore(TimeProvider clock)
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromHours(12);
+    private static readonly TimeSpan ViewerTimeout = TimeSpan.FromSeconds(5);
     private readonly Dictionary<string, Room> _rooms = new(StringComparer.Ordinal);
 
-    internal RoomState? Create(Guid itemId, string title, double duration, Guid hostId, string hostSession)
+    internal RoomState? Create(Guid itemId, string title, double duration, Guid hostId, string hostSession, string hostToken)
     {
         lock (_rooms)
         {
@@ -47,7 +52,7 @@ public sealed class RoomStore(TimeProvider clock)
             }
 
             var code = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
-            var room = new Room(code, itemId, title, duration, hostId, hostSession, now + Lifetime);
+            var room = new Room(code, itemId, title, duration, hostId, hostSession, hostToken, now + Lifetime);
             _rooms.Add(code, room);
             return Snapshot(room, hostSession);
         }
@@ -72,12 +77,51 @@ public sealed class RoomStore(TimeProvider clock)
         }
     }
 
-    internal RoomState? Read(string code, string session)
+    internal RoomState? Read(string code, string? session)
     {
         lock (_rooms)
         {
             var room = Find(code);
             return room is null ? null : Snapshot(room, session);
+        }
+    }
+
+    internal void TouchViewer(string code, string viewerId, string? name)
+    {
+        if (string.IsNullOrWhiteSpace(viewerId) || viewerId.Length > 64)
+        {
+            return;
+        }
+
+        var cleanName = string.IsNullOrWhiteSpace(name) ? "Guest" : name.Trim();
+        if (cleanName.Length > 40)
+        {
+            cleanName = cleanName[..40];
+        }
+
+        lock (_rooms)
+        {
+            var room = Find(code);
+            if (room is null)
+            {
+                return;
+            }
+
+            if (room.Viewers.Count >= 128 && !room.Viewers.ContainsKey(viewerId))
+            {
+                return;
+            }
+
+            room.Viewers[viewerId] = new Viewer(viewerId, cleanName, clock.GetUtcNow());
+        }
+    }
+
+    internal void RemoveViewer(string code, string viewerId)
+    {
+        lock (_rooms)
+        {
+            var room = Find(code);
+            room?.Viewers.Remove(viewerId);
         }
     }
 
@@ -120,10 +164,22 @@ public sealed class RoomStore(TimeProvider clock)
         }
     }
 
-    private RoomState Snapshot(Room room, string session)
+    private RoomState Snapshot(Room room, string? session)
     {
+        var nowUtc = clock.GetUtcNow();
+        foreach (var stale in room.Viewers.Values.Where(v => v.LastSeen + ViewerTimeout < nowUtc).ToArray())
+        {
+            room.Viewers.Remove(stale.Id);
+        }
+
+        var viewers = room.Viewers.Values
+            .OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(v => v.Name)
+            .ToArray();
+
         var position = room.PositionAt(clock, clock.GetTimestamp());
-        return new RoomState(room.Code, room.ItemId, room.Title, room.Duration, room.HostSession == session,
-            room.Playing && position < room.Duration, position, room.Revision, room.ExpiresAt);
+        var isHost = !string.IsNullOrEmpty(session) && room.HostSession == session;
+        return new RoomState(room.Code, room.ItemId, room.Title, room.Duration, isHost,
+            room.Playing && position < room.Duration, position, room.Revision, room.ExpiresAt, viewers);
     }
 }

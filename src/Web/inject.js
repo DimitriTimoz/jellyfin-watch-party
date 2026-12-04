@@ -43,7 +43,7 @@
   }
 
   function authHeader(auth) {
-    return `MediaBrowser Client="Watch Party", Device="Web", DeviceId="${auth.deviceId}", Version="1.0.3", Token="${auth.token}"`;
+    return `MediaBrowser Client="Watch Party", Device="Web", DeviceId="${auth.deviceId}", Version="1.0.4", Token="${auth.token}"`;
   }
 
   async function api(url, { method = "GET", body, keepalive = false } = {}) {
@@ -110,12 +110,53 @@
       .catch(() => {});
   }
 
+  function formatViewers(viewers) {
+    return viewers?.length ? `Watching (${viewers.length}): ${viewers.join(", ")}` : "No viewers yet.";
+  }
+
   function updateButtonState() {
     const button = document.querySelector("#videoOsdPage .btnWatchParty");
     if (!button) return;
+    const count = active?.viewers?.length || 0;
     button.style.color = active ? "#00a4dc" : "";
+    button.style.position = "relative";
     button.setAttribute("aria-pressed", active ? "true" : "false");
-    button.title = active ? "Watch Party (active)" : "Watch Party";
+    button.title = active
+      ? (count ? `Watch Party (${count} watching)` : "Watch Party (active)")
+      : "Watch Party";
+
+    let badge = button.querySelector(".watchparty-badge");
+    if (active && count > 0) {
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "watchparty-badge";
+        Object.assign(badge.style, {
+          position: "absolute",
+          top: "2px",
+          right: "2px",
+          minWidth: "16px",
+          height: "16px",
+          padding: "0 4px",
+          borderRadius: "999px",
+          background: "#00a4dc",
+          color: "#fff",
+          fontSize: "10px",
+          fontWeight: "700",
+          lineHeight: "16px",
+          textAlign: "center",
+          pointerEvents: "none"
+        });
+        button.append(badge);
+      }
+      badge.textContent = String(count);
+    } else if (badge) {
+      badge.remove();
+    }
+
+    const viewersEl = document.getElementById("watchparty-osd-viewers");
+    if (viewersEl && active) {
+      viewersEl.textContent = formatViewers(active.viewers);
+    }
   }
 
   function removePopover() {
@@ -245,6 +286,13 @@
       row.append(input, copyBtn);
       card.append(row);
 
+      const viewersEl = document.createElement("div");
+      viewersEl.id = "watchparty-osd-viewers";
+      viewersEl.textContent = formatViewers(active?.viewers);
+      viewersEl.style.fontSize = "12px";
+      viewersEl.style.color = "rgba(255,255,255,0.88)";
+      card.append(viewersEl);
+
       const stopBtn = document.createElement("button");
       stopBtn.type = "button";
       stopBtn.textContent = "End Watch Party";
@@ -325,12 +373,26 @@
       const code = room.Code ?? room.code;
       const inviteUrl = new URL(`#${new URLSearchParams({ join: code }).toString()}`, watchPartyBase).href;
 
+      const pollTimer = setInterval(async () => {
+        if (!active || active.code !== code) return;
+        try {
+          const state = await api(new URL(`Rooms/${encodeURIComponent(code)}`, watchPartyBase));
+          if (!active || active.code !== code) return;
+          active.viewers = state.Viewers || state.viewers || [];
+          updateButtonState();
+        } catch {
+          // Ignore transient polling errors.
+        }
+      }, 2000);
+
       active = {
         code,
         itemId,
         video,
         inviteUrl,
+        viewers: room.Viewers || room.viewers || [],
         cleanups: [
+          () => clearInterval(pollTimer),
           () => video.removeEventListener("play", onPlay),
           () => video.removeEventListener("pause", onPause),
           () => video.removeEventListener("seeked", onSeeked),

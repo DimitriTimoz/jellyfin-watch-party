@@ -25,6 +25,15 @@
       </form>
     </section>
 
+    <section id="guest-join" class="login" hidden>
+      <h1>Join Watch Party</h1>
+      <p>Enter your name to start watching.</p>
+      <form id="guest-form">
+        <label>Your name <input id="guest-name" name="name" maxlength="40" placeholder="Guest" autocomplete="nickname"></label>
+        <button type="submit" class="primary">Join session</button>
+      </form>
+    </section>
+
     <section id="library" hidden>
       <div class="section-header">
         <div>
@@ -79,6 +88,7 @@
         </div>
       </div>
       <div id="invite" hidden>
+        <p id="viewers" class="viewers-list"></p>
         <label for="invite-url">Invitation link</label>
         <div class="field-row">
           <input id="invite-url" type="url" readonly>

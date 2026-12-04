@@ -32,10 +32,14 @@ export class PartyPlayer {
     this.onError();
   };
 
-  async load(itemId) {
+  async load(itemId, roomCode) {
     const direct = !!this.video.canPlayType(avc);
-    const playback = await this.api(`Items/${itemId}/PlaybackInfo`, {
+    const playbackPath = roomCode
+      ? `WatchParty/Rooms/${encodeURIComponent(roomCode)}/PlaybackInfo`
+      : `Items/${itemId}/PlaybackInfo`;
+    const playback = await this.api(playbackPath, {
       method: "POST",
+      auth: !roomCode,
       body: {
         // Play the selected library item for everyone, even when Jellyfin has alternate versions.
         MediaSourceId: itemId.replaceAll("-", ""),
@@ -76,16 +80,19 @@ export class PartyPlayer {
     const source = playback.MediaSources?.find(media => media.SupportsDirectPlay || media.TranscodingUrl);
     if (!source) throw new Error("Missing compatible media source");
 
-    this.loadSubtitles(itemId, source);
+    this.loadSubtitles(itemId, source, roomCode);
+    const mediaPrefix = roomCode ? `WatchParty/Rooms/${encodeURIComponent(roomCode)}/Media/` : "";
     if (source.SupportsDirectPlay) {
-      const url = new URL(`Videos/${itemId}/stream.mp4`, this.base);
-      url.search = new URLSearchParams({ Static: true, MediaSourceId: source.Id, api_key: this.session.token });
+      const url = new URL(`${mediaPrefix}Videos/${itemId}/stream.mp4`, this.base);
+      const params = { Static: true, MediaSourceId: source.Id };
+      if (!roomCode && this.session?.token) params.api_key = this.session.token;
+      url.search = new URLSearchParams(params);
       this.video.src = url.href;
       return;
     }
 
     // Jellyfin returns an API-relative path, even when the server has a URL prefix.
-    const url = new URL(source.TranscodingUrl.replace(/^\//, ""), this.base);
+    const url = new URL(`${mediaPrefix}${source.TranscodingUrl.replace(/^\//, "")}`, this.base);
     if (url.origin !== this.base.origin || !url.pathname.startsWith(this.base.pathname)) {
       throw new Error("Unexpected playback URL");
     }
@@ -96,7 +103,7 @@ export class PartyPlayer {
       }
       this.hls = new window.Hls({
         xhrSetup: (xhr, resource) => {
-          if (new URL(resource, url).origin === this.base.origin) {
+          if (!roomCode && this.authorization && new URL(resource, url).origin === this.base.origin) {
             xhr.setRequestHeader("Authorization", this.authorization);
           }
         }
@@ -145,20 +152,25 @@ export class PartyPlayer {
     }
   }
 
-  loadSubtitles(itemId, source) {
+  loadSubtitles(itemId, source, roomCode) {
     for (const old of this.video.querySelectorAll("track")) old.remove();
 
+    const mediaPrefix = roomCode ? `WatchParty/Rooms/${encodeURIComponent(roomCode)}/Media/` : "";
     const subtitles = (source.MediaStreams || [])
       .filter(stream => stream.Type === "Subtitle" && stream.IsTextSubtitleStream !== false)
       .map(stream => {
         const rawUrl = stream.DeliveryUrl
           ? stream.DeliveryUrl.replace(/^\//, "")
           : `Videos/${itemId}/${source.Id}/Subtitles/${stream.Index}/0/Stream.vtt`;
-        const subUrl = new URL(rawUrl, this.base);
+        const subUrl = new URL(`${mediaPrefix}${rawUrl}`, this.base);
         if (subUrl.origin !== this.base.origin || !subUrl.pathname.startsWith(this.base.pathname)) {
           return null;
         }
-        if (!subUrl.searchParams.has("api_key")) {
+        if (roomCode) {
+          for (const key of Array.from(subUrl.searchParams.keys())) {
+            if (key.toLowerCase() === "api_key") subUrl.searchParams.delete(key);
+          }
+        } else if (!subUrl.searchParams.has("api_key") && this.session?.token) {
           subUrl.searchParams.set("api_key", this.session.token);
         }
         const label = stream.DisplayTitle || stream.Title || stream.Language || `Subtitle ${stream.Index}`;
