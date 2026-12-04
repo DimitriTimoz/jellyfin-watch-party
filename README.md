@@ -1,39 +1,74 @@
 # Watch Party for Jellyfin
 
-Start a watch session with a movie, episode, or video from your library. The host can play, pause, seek, and stop playback for everyone. Each guest receives their own Jellyfin stream and can mute it or switch to full screen.
+Host synchronized watch sessions directly from the Jellyfin Web player and share an invitation link—no Jellyfin account required for guests.
+
+[![Latest Release](https://img.shields.io/github/v/release/DimitriTimoz/jellyfin-watch-party?style=flat-square)](https://github.com/DimitriTimoz/jellyfin-watch-party/releases/latest)
+[![Jellyfin 12.4.0 / 10.11.11](https://img.shields.io/badge/Jellyfin-12.4.0%20%7C%2010.11.11-00A4DC?style=flat-square)](https://github.com/DimitriTimoz/jellyfin-watch-party/releases/latest)
+
+---
+
+## Features
+
+- **Integrated into Jellyfin's player** — Start any movie, episode, or video in Jellyfin Web and click the **Watch Party** icon right in the player controls.
+- **Accountless guest join** — Guests open the invitation link, enter a display name, and start watching immediately without needing a Jellyfin account.
+- **Automatic episode & video follow** — Switch to the next episode or pick another video in Jellyfin and all guests follow along on the same link.
+- **Live viewer list** — See a live viewer count badge on the player button and everyone currently watching in the Watch Party panel.
+- **Guest subtitle selector** — Guests can switch between available text subtitle tracks (SRT, ASS, SSA, VTT served as WebVTT), mute/unmute, and go full screen.
+- **Direct Play & HLS transcoding** — Compatible MP4 files play directly; other supported formats stream via Jellyfin HLS transcoding, scoped strictly to the active room's video.
+
+---
 
 ## Installation
 
-1. Download the ZIP for your Jellyfin server version, **12.4.0** or **10.11.11**. [Latest Watch Party release](https://github.com/DimitriTimoz/jellyfin-watch-party/releases/latest)
-2. Extract `Jellyfin.Plugin.WatchParty.dll` and `meta.json` into `plugins/WatchParty_1.0.5.0/` in your Jellyfin data directory. With the official Docker image, this path is usually `/config/plugins/WatchParty_1.0.5.0/` inside the container.
-3. Restart Jellyfin. **Watch Party** appears in your installed plugins.
-4. Open `https://your-server/WatchParty/` in a browser. If Jellyfin uses a base path, include it, as in `https://your-server/jellyfin/WatchParty/`.
+1. Download the ZIP for your Jellyfin server version (**12.4.0** or **10.11.11**) from the [latest release](https://github.com/DimitriTimoz/jellyfin-watch-party/releases/latest).
+2. Extract `Jellyfin.Plugin.WatchParty.dll` and `meta.json` into `plugins/WatchParty_1.0.5.0/` inside your Jellyfin data directory:
+   - **Docker (official image):** `/config/plugins/WatchParty_1.0.5.0/`
+   - **Linux:** `/var/lib/jellyfin/plugins/WatchParty_1.0.5.0/`
+   - **macOS / Windows:** `<JellyfinDataDir>/plugins/WatchParty_1.0.5.0/`
+3. Restart Jellyfin and verify **Watch Party** is active in **Dashboard → Plugins**.
+4. Hard-refresh Jellyfin Web (`Cmd+Shift+R` / `Ctrl+Shift+R`) so your browser loads the updated player controls.
 
-## Usage
+---
 
-### From the Jellyfin player (recommended)
+## How It Works
 
-1. Open Jellyfin in your browser using the server address your guests can reach and start playing any movie, episode, or video.
-2. Click the **Watch Party** icon in the video player controls (next to the fullscreen button).
-3. The invitation link is created and copied to your clipboard automatically. Send it to your friends.
-4. When a guest opens the link, they only enter a display name and join the synchronized playback immediately—no Jellyfin account is required for guests.
-5. Your play, pause, seek, and video/episode changes in the Jellyfin player stay synchronized for all guests, and you can see who is currently watching in the Watch Party panel until you click **End Watch Party** or leave the player.
+### For the Host
 
-### Standalone page
+1. Open Jellyfin Web using the server address your guests can reach (e.g. `https://jellyfin.example.com`).
+2. Start playing any video and click the **Watch Party** icon next to the fullscreen button.
+3. The invitation link is created and copied to your clipboard automatically.
+4. Play, pause, seek, and video/episode changes stay synchronized for everyone.
+   - If you navigate back to pick another video or episode within **15 seconds**, the session stays open and moves your guests to the new video.
+5. Click **End Watch Party** in the panel to close the session for everyone.
 
-You can also open `https://your-server/WatchParty/` directly (or `https://your-server/jellyfin/WatchParty/` if Jellyfin uses a base path) to sign in, browse your library, and start a session.
+### For Guests
 
-The link expires after 12 hours, when the host ends the session, or when the server restarts. Some browsers require guests to click **Enable playback** after the host starts the video.
+1. Open the invitation link (`https://your-server/WatchParty/#join=...`).
+2. Enter a display name and click **Join session**.
+3. If your browser blocks autoplay with sound, click **Enable playback** on the video.
 
-Playback takes place in the plugin's web player. Compatible MP4 files play directly. For other supported files, Jellyfin prepares an HLS stream according to each account's playback and transcoding permissions.
+> [!NOTE]
+> Invitation links expire after **12 hours**, when the host clicks **End Watch Party**, 15 seconds after the host exits the player without starting another video, or when the Jellyfin server restarts.
 
-## Build the ZIP files
+---
 
-Install Node.js, npm, the .NET 10 SDK, and `zip`. Run these commands from the repository root.
+## Building from Source
+
+### Prerequisites
+
+- [Node.js](https://nodejs.org/) & `npm`
+- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- `zip`
+
+### Build
+
+Run from the repository root:
 
 ```sh
 ./package-plugin.sh 12.4.0
 ./package-plugin.sh 10.11.11
 ```
 
-The ZIP files appear in `dist/`. The HLS player is embedded in the DLL and served by Jellyfin.
+The packaged ZIP archives are written to `dist/`:
+- `dist/watch-party-jellyfin-12.4.0.zip`
+- `dist/watch-party-jellyfin-10.11.11.zip`
