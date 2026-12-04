@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,39 +11,39 @@
 <body>
   <header class="masthead">
     <strong>Watch Party</strong>
-    <button id="logout" type="button" class="quiet" hidden>Se déconnecter</button>
+    <button id="logout" type="button" class="quiet" hidden>Sign out</button>
   </header>
 
   <main>
     <section id="login" class="login" hidden>
-      <h1 id="login-title">Connexion à Jellyfin</h1>
-      <p>Identifiez-vous avec votre compte Jellyfin.</p>
+      <h1 id="login-title">Sign in to Jellyfin</h1>
+      <p>Use your Jellyfin account.</p>
       <form id="login-form">
-        <label>Nom d’utilisateur <input name="username" autocomplete="username" required></label>
-        <label>Mot de passe <input name="password" type="password" autocomplete="current-password"></label>
-        <button type="submit" class="primary">Se connecter</button>
+        <label>Username <input name="username" autocomplete="username" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password"></label>
+        <button type="submit" class="primary">Sign in</button>
       </form>
     </section>
 
     <section id="library" hidden>
       <div class="section-header">
         <div>
-          <h1>Créer une séance</h1>
-          <p>Choisissez une vidéo de votre bibliothèque.</p>
+          <h1>Create a session</h1>
+          <p>Choose a video from your library.</p>
         </div>
         <form id="search-form" role="search">
-          <label for="search">Rechercher une vidéo</label>
+          <label for="search">Search for a video</label>
           <div class="field-row">
-            <input id="search" type="search" maxlength="160" placeholder="Titre">
-            <button type="submit">Rechercher</button>
+            <input id="search" type="search" maxlength="160" placeholder="Title">
+            <button type="submit">Search</button>
           </div>
         </form>
       </div>
       <ul id="results"></ul>
       <div id="pagination" class="field-row" hidden>
-        <button id="previous" type="button">Précédent</button>
+        <button id="previous" type="button">Previous</button>
         <span id="results-page"></span>
-        <button id="next" type="button">Suivant</button>
+        <button id="next" type="button">Next</button>
       </div>
     </section>
 
@@ -53,35 +53,35 @@
           <p id="role"></p>
           <h1 id="media-title"></h1>
         </div>
-        <button id="leave" type="button" class="quiet">Quitter la séance</button>
+        <button id="leave" type="button" class="quiet">Leave session</button>
       </div>
       <div class="player">
-        <video id="video" playsinline preload="auto" aria-label="Vidéo de la séance"></video>
-        <button id="enable-video" class="primary overlay" type="button" hidden>Activer la lecture</button>
+        <video id="video" playsinline preload="auto" aria-label="Session video"></video>
+        <button id="enable-video" class="primary overlay" type="button" hidden>Enable playback</button>
       </div>
       <div class="player-controls">
         <div class="time-row">
-          <input id="seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Position de lecture" hidden>
-          <progress id="progress" max="1" value="0" aria-label="Progression de la séance" hidden></progress>
+          <input id="seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Playback position" hidden>
+          <progress id="progress" max="1" value="0" aria-label="Session progress" hidden></progress>
           <span id="time">0:00</span>
         </div>
         <div class="player-actions">
           <div id="host-controls" class="field-row" hidden>
-            <button id="play" type="button" class="primary">Lire</button>
-            <button id="stop" type="button">Arrêter</button>
+            <button id="play" type="button" class="primary">Play</button>
+            <button id="stop" type="button">Stop</button>
           </div>
           <span id="playback-state"></span>
           <div class="field-row local-controls">
-            <button id="mute" type="button" aria-pressed="false">Couper le son</button>
-            <button id="fullscreen" type="button" hidden>Plein écran</button>
+            <button id="mute" type="button" aria-pressed="false">Mute</button>
+            <button id="fullscreen" type="button" hidden>Full screen</button>
           </div>
         </div>
       </div>
       <div id="invite" hidden>
-        <label for="invite-url">Lien d’invitation</label>
+        <label for="invite-url">Invitation link</label>
         <div class="field-row">
           <input id="invite-url" type="url" readonly>
-          <button id="copy" type="button">Copier</button>
+          <button id="copy" type="button">Copy</button>
         </div>
         <span id="copy-status" role="status"></span>
       </div>

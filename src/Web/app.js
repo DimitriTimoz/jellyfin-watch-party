@@ -20,7 +20,7 @@ function newDeviceId() {
 }
 
 function authHeader(token = session?.token) {
-  const fields = `Client="Watch Party", Device="Web", DeviceId="${deviceId}", Version="1.0.0"`;
+  const fields = `Client="Watch Party", Device="Web", DeviceId="${deviceId}", Version="1.0.1"`;
   return "MediaBrowser " + fields + (token ? `, Token="${token}"` : "");
 }
 
@@ -36,7 +36,7 @@ async function api(path, { method = "GET", body, auth = true } = {}) {
     signal: AbortSignal.timeout(8000)
   });
   if (!response.ok) {
-    throw Object.assign(new Error("Requête Jellyfin refusée"), { status: response.status });
+    throw Object.assign(new Error("Jellyfin rejected the request"), { status: response.status });
   }
 
   return response.status === 204 ? undefined : response.json();
@@ -73,7 +73,7 @@ function clearSession() {
 
 async function openPage() {
   if (!session) {
-    get("login-title").textContent = invitedRoom() ? "Rejoindre une séance" : "Connexion à Jellyfin";
+    get("login-title").textContent = invitedRoom() ? "Join a session" : "Sign in to Jellyfin";
     view("login");
     return;
   }
@@ -117,7 +117,7 @@ get("login-form").addEventListener("submit", async event => {
     sessionStorage.setItem(storageKey, JSON.stringify(session));
     await openPage();
   } catch (error) {
-    notice(error.status === 401 ? "Identifiants Jellyfin incorrects." : "Connexion à Jellyfin impossible.");
+    notice(error.status === 401 ? "Incorrect Jellyfin username or password." : "Could not sign in to Jellyfin.");
   } finally {
     submit.disabled = false;
   }
@@ -175,7 +175,7 @@ async function loadLibrary() {
     }
     if (!result.Items.length) {
       const row = document.createElement("li");
-      row.textContent = "Aucune vidéo trouvée.";
+      row.textContent = "No videos found.";
       get("results").append(row);
     }
     get("previous").disabled = page === 0;
@@ -189,7 +189,7 @@ async function loadLibrary() {
       await openPage();
       return;
     }
-    notice("La bibliothèque Jellyfin est indisponible.");
+    notice("The Jellyfin library is unavailable.");
   }
 }
 
@@ -218,8 +218,8 @@ async function createRoom(itemId, button) {
       await openPage();
     } else {
       notice(error.status === 429
-        ? "La limite de séances ouvertes est atteinte. Terminez une séance avant d’en créer une autre."
-        : "Impossible de créer une séance pour cette vidéo.");
+        ? "You have reached the session limit. End a session before starting another."
+        : "Could not create a session for this video.");
     }
   } finally {
     creating = false;
@@ -231,8 +231,8 @@ function openRoom(state, start) {
   const room = { code: state.Code, path: "WatchParty/Rooms/" + state.Code, connected: true };
   activeRoom = room;
   get("media-title").textContent = state.Title;
-  get("role").textContent = state.IsHost ? "Hôte de la séance" : "Invité";
-  get("leave").textContent = state.IsHost ? "Terminer la séance" : "Quitter la séance";
+  get("role").textContent = state.IsHost ? "Host" : "Guest";
+  get("leave").textContent = state.IsHost ? "End session" : "Leave session";
   get("host-controls").hidden = !state.IsHost;
   get("seek").hidden = !state.IsHost;
   get("progress").hidden = state.IsHost;
@@ -246,7 +246,7 @@ function openRoom(state, start) {
   view("room");
 
   const currentPlayer = new PartyPlayer(video, api, base, authHeader(), session, () => {
-    if (player === currentPlayer) notice("La vidéo ne peut pas être lue. Vérifiez le format et les droits de transcodage sur Jellyfin.");
+    if (player === currentPlayer) notice("Could not play this video. Check the video format and your Jellyfin transcoding permissions.");
   });
   player = currentPlayer;
   applyRoomState(room, state, start);
@@ -282,17 +282,17 @@ async function poll(room) {
         return;
       }
       room.connected = false;
-      notice("Connexion à la séance interrompue. Reconnexion en cours…");
+      notice("Connection lost. Reconnecting…");
       renderPlayback();
     }
   }
 }
 
 function roomError(error) {
-  if (error.status === 401) return "Votre connexion Jellyfin a expiré.";
-  if (error.status === 403) return "Ce compte Jellyfin n’a pas accès à la vidéo de cette séance.";
-  if (error.status === 404) return "Cette séance est terminée ou le lien a expiré.";
-  return "Impossible de joindre la séance pour le moment.";
+  if (error.status === 401) return "Your Jellyfin sign-in has expired.";
+  if (error.status === 403) return "This Jellyfin account cannot access the video for this session.";
+  if (error.status === 404) return "This session has ended or the link has expired.";
+  return "Could not join the session right now.";
 }
 
 function closeRoom(expiredSession = false) {
@@ -318,8 +318,8 @@ function renderPlayback() {
   room.playing = playing;
   player.sync(position, playing);
   get("enable-video").hidden = !playing || !player.needsGesture;
-  get("play").textContent = playing ? "Pause" : "Lire";
-  get("playback-state").textContent = playing ? "En lecture" : "En pause";
+  get("play").textContent = playing ? "Pause" : "Play";
+  get("playback-state").textContent = playing ? "Playing" : "Paused";
   if (!get("seek").matches(":active") && !room.seeking) get("seek").value = position;
   get("progress").value = position;
   get("time").textContent = `${formatTime(position)} / ${formatTime(state.Duration)}`;
@@ -338,7 +338,7 @@ async function command(commandName, position) {
     });
     applyRoomState(room, state, start);
   } catch (error) {
-    if (activeRoom === room) notice([401, 403, 404].includes(error.status) ? roomError(error) : "La commande a échoué.");
+    if (activeRoom === room) notice([401, 403, 404].includes(error.status) ? roomError(error) : "Could not update playback.");
   } finally {
     commanding = false;
     room.seeking = false;
@@ -357,24 +357,24 @@ get("seek").addEventListener("change", event => {
 get("enable-video").addEventListener("click", () => { void player?.activate(); });
 get("mute").addEventListener("click", () => {
   video.muted = !video.muted;
-  get("mute").textContent = video.muted ? "Rétablir le son" : "Couper le son";
+  get("mute").textContent = video.muted ? "Unmute" : "Mute";
   get("mute").setAttribute("aria-pressed", String(video.muted));
 });
 if (document.fullscreenEnabled) {
   get("fullscreen").hidden = false;
   get("fullscreen").addEventListener("click", () => {
-    void video.requestFullscreen().catch(() => notice("Le plein écran est indisponible."));
+    void video.requestFullscreen().catch(() => notice("Full screen is unavailable."));
   });
 }
 get("copy").addEventListener("click", async () => {
   const field = get("invite-url");
   try {
     await navigator.clipboard.writeText(field.value);
-    get("copy-status").textContent = "Lien copié.";
+    get("copy-status").textContent = "Link copied.";
   } catch {
     field.focus();
     field.select();
-    get("copy-status").textContent = "Copiez le lien sélectionné.";
+    get("copy-status").textContent = "Copy the selected link.";
   }
 });
 get("leave").addEventListener("click", async () => {
@@ -389,7 +389,7 @@ get("leave").addEventListener("click", async () => {
     await api(room.path, { method: "DELETE" });
     if (activeRoom === room) closeRoom();
   } catch (error) {
-    if (activeRoom === room) notice(error.status === 404 ? roomError(error) : "Impossible de terminer la séance.");
+    if (activeRoom === room) notice(error.status === 404 ? roomError(error) : "Could not end the session.");
   } finally {
     get("leave").disabled = false;
   }

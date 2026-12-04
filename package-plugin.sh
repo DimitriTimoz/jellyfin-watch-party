@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 jellyfin_version=${1:-12.4.0}
 case "$jellyfin_version" in
   12.4.0|10.11.11) ;;
-  *) printf 'Versions Jellyfin disponibles : 12.4.0 et 10.11.11.\n' >&2; exit 1 ;;
+  *) printf 'Supported Jellyfin versions are 12.4.0 and 10.11.11.\n' >&2; exit 1 ;;
 esac
 
 build_dir=$(mktemp -d)
