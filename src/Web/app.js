@@ -2,6 +2,7 @@ import { PartyPlayer, formatTime } from "./player.js";
 
 const get = id => document.getElementById(id);
 const video = get("video");
+const audio = get("audio");
 const base = new URL("../", location.href);
 const guestNameKey = "watch-party:guest-name";
 const viewerIdKey = "watch-party:viewer-id";
@@ -17,7 +18,7 @@ function newDeviceId() {
 }
 
 function authHeader() {
-  return `MediaBrowser Client="Watch Party", Device="Web", DeviceId="${deviceId}", Version="1.0.5"`;
+  return `MediaBrowser Client="Watch Party", Device="Web", DeviceId="${deviceId}", Version="1.0.6"`;
 }
 
 async function api(path, { method = "GET", body, keepalive = false } = {}) {
@@ -96,6 +97,8 @@ function loadRoomMedia(room, state) {
   room.currentItemId = state.ItemId;
   get("media-title").textContent = state.Title;
   get("progress").max = state.Duration;
+  audio.hidden = true;
+  audio.replaceChildren();
   get("subtitles").hidden = true;
   get("subtitles").innerHTML = "";
 
@@ -106,7 +109,28 @@ function loadRoomMedia(room, state) {
     if (player === currentPlayer) populateSubtitles(subtitles);
   });
   player = currentPlayer;
-  void currentPlayer.load(state.ItemId, state.Code).catch(currentPlayer.handleError);
+  void currentPlayer.load(state.ItemId, state.Code, room.audioPreference).then(selection => {
+    if (player !== currentPlayer) return;
+    populateAudio(room, selection);
+  }).catch(currentPlayer.handleError);
+}
+
+function populateAudio(room, { tracks, selected }) {
+  room.audioTracks = tracks;
+  room.audioIndex = selected;
+  if (tracks.length < 2) return;
+
+  if (!tracks.some(track => track.index === selected)) {
+    const option = new Option("Default audio", "");
+    option.disabled = true;
+    audio.append(option);
+  }
+  for (const track of tracks) {
+    audio.append(new Option(track.label, String(track.index)));
+  }
+  audio.value = selected === undefined ? "" : String(selected);
+  audio.disabled = false;
+  audio.hidden = false;
 }
 
 function openRoom(state, start) {
@@ -233,6 +257,29 @@ function renderPlayback() {
 get("subtitles").addEventListener("change", event => {
   applySubtitleSelection(event.target.value);
 });
+audio.addEventListener("change", async () => {
+  const room = activeRoom;
+  const currentPlayer = player;
+  const track = room?.audioTracks?.find(option => String(option.index) === audio.value);
+  if (!track || !currentPlayer) return;
+
+  audio.disabled = true;
+  notice();
+  try {
+    await currentPlayer.selectAudio(room.currentItemId, room.code, track.index);
+    if (player !== currentPlayer) return;
+    room.audioIndex = track.index;
+    room.audioPreference = track;
+    audio.querySelector('option[value=""]')?.remove();
+  } catch {
+    if (player !== currentPlayer) return;
+    audio.value = room.audioIndex === undefined ? "" : String(room.audioIndex);
+    notice("Could not switch audio tracks. Jellyfin may require remuxing or transcoding for this track.");
+  } finally {
+    if (player === currentPlayer) audio.disabled = false;
+  }
+});
+video.addEventListener("loadedmetadata", renderPlayback);
 get("enable-video").addEventListener("click", () => { void player?.activate(); });
 get("mute").addEventListener("click", () => {
   video.muted = !video.muted;

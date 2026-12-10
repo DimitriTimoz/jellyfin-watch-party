@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Nodes;
 using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Enums;
 using MediaBrowser.Controller.Entities;
@@ -119,16 +120,32 @@ public sealed class WatchPartyController(
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json")
         };
-        upstream.Headers.TryAddWithoutValidation("Authorization", ProxyAuthHeader(room.HostToken));
+        upstream.Headers.TryAddWithoutValidation("Authorization", ProxyAuthHeader(room.HostToken, $"watchparty-{Guid.NewGuid():N}"));
 
         using var response = await http.SendAsync(upstream, HttpCompletionOption.ResponseContentRead, HttpContext.RequestAborted).ConfigureAwait(false);
-        var payload = await response.Content.ReadAsStringAsync(HttpContext.RequestAborted).ConfigureAwait(false);
-        return new ContentResult
+        if (!response.IsSuccessStatusCode)
         {
-            StatusCode = (int)response.StatusCode,
-            Content = payload,
-            ContentType = response.Content.Headers.ContentType?.ToString() ?? "application/json; charset=utf-8"
-        };
+            return StatusCode((int)response.StatusCode);
+        }
+
+        await using var content = await response.Content.ReadAsStreamAsync(HttpContext.RequestAborted).ConfigureAwait(false);
+        var playback = await JsonNode.ParseAsync(content, cancellationToken: HttpContext.RequestAborted).ConfigureAwait(false);
+        if (playback?["MediaSources"] is JsonArray sources)
+        {
+            foreach (var source in sources.OfType<JsonObject>())
+            {
+                RemovePlaybackToken(source, "TranscodingUrl");
+                if (source["MediaStreams"] is JsonArray streams)
+                {
+                    foreach (var stream in streams.OfType<JsonObject>())
+                    {
+                        RemovePlaybackToken(stream, "DeliveryUrl");
+                    }
+                }
+            }
+        }
+
+        return Ok(playback);
     }
 
     [HttpGet("Rooms/{code}/Media/{**path}")]
@@ -151,7 +168,7 @@ public sealed class WatchPartyController(
         var query = QueryHelpers.ParseQuery(Request.QueryString.Value);
         var filtered = QueryHelpers.AddQueryString(
             $"{LocalJellyfinBase()}/{path.TrimStart('/')}",
-            query.Where(kv => !kv.Key.Equals("api_key", StringComparison.OrdinalIgnoreCase))
+            query.Where(kv => !IsApiKey(kv.Key))
                  .SelectMany(kv => kv.Value.Select(v => new KeyValuePair<string, string?>(kv.Key, v))));
 
         using var upstream = new HttpRequestMessage(HttpMethod.Get, filtered);
@@ -317,8 +334,31 @@ public sealed class WatchPartyController(
         return $"{scheme}://127.0.0.1:{port}{basePath}";
     }
 
-    private static string ProxyAuthHeader(string hostToken)
-        => $"MediaBrowser Client=\"Watch Party\", Device=\"Web\", DeviceId=\"watchparty-proxy\", Version=\"1.0.3\", Token=\"{hostToken}\"";
+    private static string ProxyAuthHeader(string hostToken, string deviceId = "watchparty-proxy")
+        => $"MediaBrowser Client=\"Watch Party\", Device=\"Web\", DeviceId=\"{deviceId}\", Version=\"1.0.6\", Token=\"{hostToken}\"";
+
+    private static bool IsApiKey(string name)
+        => name.Equals("api_key", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("ApiKey", StringComparison.OrdinalIgnoreCase);
+
+    private static void RemovePlaybackToken(JsonObject media, string property)
+    {
+        if (media[property]?.GetValue<string>() is not { } url)
+        {
+            return;
+        }
+
+        var separator = url.IndexOf('?');
+        if (separator < 0)
+        {
+            return;
+        }
+
+        var query = QueryHelpers.ParseQuery(url[separator..]);
+        media[property] = QueryHelpers.AddQueryString(url[..separator],
+            query.Where(kv => !IsApiKey(kv.Key))
+                 .SelectMany(kv => kv.Value.Select(value => new KeyValuePair<string, string?>(kv.Key, value))));
+    }
 
     private static bool IsAllowedRoomMediaPath(string? path, Guid itemId)
     {

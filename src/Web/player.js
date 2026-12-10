@@ -32,8 +32,8 @@ export class PartyPlayer {
     this.onError();
   };
 
-  async load(itemId, roomCode) {
-    const direct = !!this.video.canPlayType(avc);
+  async playbackSource(itemId, roomCode, mediaSourceId, audioIndex) {
+    const direct = audioIndex === undefined && !!this.video.canPlayType(avc);
     const playbackPath = roomCode
       ? `WatchParty/Rooms/${encodeURIComponent(roomCode)}/PlaybackInfo`
       : `Items/${itemId}/PlaybackInfo`;
@@ -41,8 +41,9 @@ export class PartyPlayer {
       method: "POST",
       auth: !roomCode,
       body: {
-        // Play the selected library item for everyone, even when Jellyfin has alternate versions.
-        MediaSourceId: itemId.replaceAll("-", ""),
+        MediaSourceId: mediaSourceId,
+        AudioStreamIndex: audioIndex,
+        SubtitleStreamIndex: -1,
         MaxStreamingBitrate: bitrate,
         MaxAudioChannels: 2,
         EnableDirectPlay: direct,
@@ -75,12 +76,52 @@ export class PartyPlayer {
         }
       }
     });
-    if (this.disposed) return;
+    const sources = playback.MediaSources || [];
+    return audioIndex === undefined
+      ? sources.find(media => media.SupportsDirectPlay || media.TranscodingUrl)
+      : sources.find(media => media.Id === mediaSourceId && media.TranscodingUrl && media.DefaultAudioStreamIndex === audioIndex);
+  }
 
-    const source = playback.MediaSources?.find(media => media.SupportsDirectPlay || media.TranscodingUrl);
+  async load(itemId, roomCode, preference) {
+    // Play the selected library item for everyone, even when Jellyfin has alternate versions.
+    let source = await this.playbackSource(itemId, roomCode, itemId.replaceAll("-", ""));
+    if (this.disposed) return;
     if (!source) throw new Error("Missing compatible media source");
 
+    const tracks = (source.MediaStreams || [])
+      .filter(stream => stream.Type === "Audio" && Number.isInteger(stream.Index) && stream.Index >= 0)
+      .map(stream => ({
+        index: stream.Index,
+        language: stream.Language,
+        label: stream.DisplayTitle || stream.Title || stream.Language || `Track ${stream.Index}`
+      }));
+    if (preference && tracks.length > 1) {
+      const tracksInLanguage = tracks.filter(track => track.language === preference.language);
+      const preferred = tracksInLanguage.find(track => track.label === preference.label)
+        ?? (preference.language && tracksInLanguage.length === 1 ? tracksInLanguage[0] : undefined);
+      if (preferred && (source.SupportsDirectPlay || preferred.index !== source.DefaultAudioStreamIndex)) {
+        const preferredSource = await this.playbackSource(itemId, roomCode, source.Id, preferred.index).catch(() => undefined);
+        if (this.disposed) return;
+        source = preferredSource ?? source;
+      }
+    }
+
+    this.startPlayback(itemId, source, roomCode);
+    this.sourceId = source.Id;
     this.loadSubtitles(itemId, source, roomCode);
+    // Static MP4 playback uses the browser's default track.
+    const selected = source.SupportsDirectPlay ? undefined : source.DefaultAudioStreamIndex ?? undefined;
+    return { tracks, selected };
+  }
+
+  async selectAudio(itemId, roomCode, audioIndex) {
+    const source = await this.playbackSource(itemId, roomCode, this.sourceId, audioIndex);
+    if (this.disposed) return;
+    if (!source) throw new Error("Missing selected audio track");
+    this.startPlayback(itemId, source, roomCode);
+  }
+
+  startPlayback(itemId, source, roomCode) {
     const mediaPrefix = roomCode ? `WatchParty/Rooms/${encodeURIComponent(roomCode)}/Media/` : "";
     if (source.SupportsDirectPlay) {
       const url = new URL(`${mediaPrefix}Videos/${itemId}/stream.mp4`, this.base);
@@ -96,9 +137,20 @@ export class PartyPlayer {
     if (url.origin !== this.base.origin || !url.pathname.startsWith(this.base.pathname)) {
       throw new Error("Unexpected playback URL");
     }
-    if (window.Hls?.isSupported()) {
+    const managedHls = window.Hls?.isSupported();
+    if (!managedHls && !this.video.canPlayType("application/vnd.apple.mpegurl")) {
+      throw new Error("HLS is unavailable");
+    }
+
+    this.hls?.destroy();
+    this.hls = undefined;
+    this.failed = false;
+    this.video.pause();
+    this.video.removeAttribute("src");
+    this.video.load();
+    if (managedHls) {
       // The Jellyfin URL also carries the token for native HLS; hls.js can authenticate with a header.
-      for (const key of url.searchParams.keys()) {
+      for (const key of Array.from(url.searchParams.keys())) {
         if (key.toLowerCase() === "api_key") url.searchParams.delete(key);
       }
       this.hls = new window.Hls({
@@ -113,10 +165,8 @@ export class PartyPlayer {
       });
       this.hls.loadSource(url.href);
       this.hls.attachMedia(this.video);
-    } else if (this.video.canPlayType("application/vnd.apple.mpegurl")) {
-      this.video.src = url.href;
     } else {
-      throw new Error("HLS is unavailable");
+      this.video.src = url.href;
     }
   }
 

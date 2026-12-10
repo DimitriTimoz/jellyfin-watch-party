@@ -63,7 +63,7 @@
   }
 
   function authHeader(auth) {
-    return `MediaBrowser Client="Watch Party", Device="Web", DeviceId="${auth.deviceId}", Version="1.0.5", Token="${auth.token}"`;
+    return `MediaBrowser Client="Watch Party", Device="Web", DeviceId="${auth.deviceId}", Version="1.0.6", Token="${auth.token}"`;
   }
 
   async function api(url, { method = "GET", body, keepalive = false } = {}) {

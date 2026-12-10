@@ -95,7 +95,8 @@ video:fullscreen { max-height: none; background: #000; }
 #seek { padding: 0; min-height: 1.25rem; }
 #progress { width: 100%; }
 .player-actions { flex-wrap: wrap; }
-.local-controls { margin-left: auto; }
+.local-controls { margin-left: auto; flex-wrap: wrap; min-width: 0; }
+.local-controls select { max-width: 100%; }
 #playback-state, #copy-status { color: var(--muted); font-size: .9rem; }
 #invite { margin-top: 1rem; border-radius: .75rem; }
 #invite label { margin-bottom: .35rem; }

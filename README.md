@@ -14,6 +14,7 @@ Host synchronized watch sessions directly from the Jellyfin Web player and share
 - **Automatic episode & video follow** — Switch to the next episode or pick another video in Jellyfin and all guests follow along on the same link.
 - **Live viewer list** — See a live viewer count badge on the player button and everyone currently watching in the Watch Party panel.
 - **Guest subtitle selector** — Guests can switch between available text subtitle tracks (SRT, ASS, SSA, VTT served as WebVTT), mute/unmute, and go full screen.
+- **Guest audio selector** — Every guest can pick their own track on videos with multiple audio tracks while staying in sync. Switching tracks uses Jellyfin's HLS streaming and may require remuxing or transcoding.
 - **Direct Play & HLS transcoding** — Compatible MP4 files play directly; other supported formats stream via Jellyfin HLS transcoding, scoped strictly to the active room's video.
 
 ---
@@ -21,10 +22,10 @@ Host synchronized watch sessions directly from the Jellyfin Web player and share
 ## Installation
 
 1. Download the ZIP for your Jellyfin server version (**12.4.0** or **10.11.11**) from the [latest release](https://github.com/DimitriTimoz/jellyfin-watch-party/releases/latest).
-2. Extract `Jellyfin.Plugin.WatchParty.dll` and `meta.json` into `plugins/WatchParty_1.0.5.0/` inside your Jellyfin data directory:
-   - **Docker (official image):** `/config/plugins/WatchParty_1.0.5.0/`
-   - **Linux:** `/var/lib/jellyfin/plugins/WatchParty_1.0.5.0/`
-   - **macOS / Windows:** `<JellyfinDataDir>/plugins/WatchParty_1.0.5.0/`
+2. Extract `Jellyfin.Plugin.WatchParty.dll` and `meta.json` into `plugins/WatchParty_1.0.6.0/` inside your Jellyfin data directory:
+   - **Docker (official image):** `/config/plugins/WatchParty_1.0.6.0/`
+   - **Linux:** `/var/lib/jellyfin/plugins/WatchParty_1.0.6.0/`
+   - **macOS / Windows:** `<JellyfinDataDir>/plugins/WatchParty_1.0.6.0/`
 3. Restart Jellyfin and verify **Watch Party** is active in **Dashboard → Plugins**.
 4. Hard-refresh Jellyfin Web (`Cmd+Shift+R` / `Ctrl+Shift+R`) so your browser loads the updated player controls.
 
@@ -46,9 +47,16 @@ Host synchronized watch sessions directly from the Jellyfin Web player and share
 1. Open the invitation link (`https://your-server/WatchParty/#join=...`).
 2. Enter a display name and click **Join session**.
 3. If your browser blocks autoplay with sound, click **Enable playback** on the video.
+4. When a video has multiple audio tracks, use the audio selector in the player controls to choose your language. Your choice is applied to the next video when a matching track is available.
 
 > [!NOTE]
 > Invitation links expire after **12 hours**, when the host clicks **End Watch Party**, 15 seconds after the host exits the player without starting another video, or when the Jellyfin server restarts.
+
+### Jellyfin Apps
+
+The invitation link opens this plugin's browser player on phones, tablets, and computers. Anyone with the link can join, including viewers who already have a Jellyfin account. The host starts the session in Jellyfin Web.
+
+To watch together inside an app, use Jellyfin's built-in **SyncPlay** as a separate session when everyone's client supports it and each viewer has an account with access to the video. Native Jellyfin apps cannot join the plugin's invitation sessions directly.
 
 ---
 
